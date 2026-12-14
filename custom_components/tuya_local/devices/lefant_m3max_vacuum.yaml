@@ -98,6 +98,20 @@ entities:
             value: mapping
           - dps_val: fastmaping_paused
             value: paused
+          - dps_val: dust_collection
+            value: emptying
+          - dps_val: goto_wash
+            value: returning
+          - dps_val: wash_mop
+            value: washing mop
+          - dps_val: wash_paused
+            value: paused
+          - dps_val: drying
+            value: docked
+          - dps_val: continuity_clear_charging
+            value: charging
+          - dps_val: relocating_pause
+            value: paused
       - id: 9
         name: fan_speed
         type: string
@@ -302,8 +316,8 @@ entities:
         name: button
         optional: true
   - entity: switch
-    name: Intermittent cleaning
-    icon: "mdi:clock-outline"
+    name: Resume after charging
+    icon: "mdi:battery-charging"
     category: config
     dps:
       - id: 27
@@ -323,6 +337,15 @@ entities:
     category: config
     dps:
       - id: 172
+        type: boolean
+        name: switch
+        optional: true
+  - entity: switch
+    name: Avoid carpets
+    icon: "mdi:rug"
+    category: config
+    dps:
+      - id: 173
         type: boolean
         name: switch
         optional: true

@@ -341,6 +341,25 @@ entities:
         name: switch
         optional: true
   - entity: switch
+    name: Mopping
+    icon: "mdi:water"
+    dps:
+      - id: 157
+        type: string
+        name: switch
+        optional: true
+        mapping:
+          - dps_val: "qgACAAEB"
+            value: true
+          - dps_val: "qgACAAAA"
+            value: false
+          - dps_val: "qgACAQEC"
+            value: true
+            hidden: true
+          - dps_val: "qgACAQAB"
+            value: false
+            hidden: true
+  - entity: switch
     name: Avoid carpets
     icon: "mdi:rug"
     category: config

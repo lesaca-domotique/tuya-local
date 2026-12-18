@@ -1,0 +1,84 @@
+  # AJOUT ROCLE 18/12/2026 : reglages trouves par la console Tuya le 18/12
+  - entity: switch
+    name: Avoid carpets
+    icon: "mdi:rug"
+    category: config
+    dps:
+      - id: 173
+        type: boolean
+        name: switch
+        optional: true
+  - entity: switch
+    name: Smart sensing
+    icon: "mdi:radar"
+    category: config
+    dps:
+      - id: 174
+        type: boolean
+        name: switch
+        optional: true
+  - entity: select
+    name: Mop wash interval
+    icon: "mdi:timer-sand"
+    category: config
+    dps:
+      - id: 159
+        type: string
+        name: option
+        optional: true
+        mapping:
+          - dps_val: "qgAHAAUBAQACAww="
+            value: "5 min"
+          - dps_val: "qgAHAAoBAQACAxE="
+            value: "10 min"
+          - dps_val: "qgAHAA8BAQACAxY="
+            value: "15 min"
+          - dps_val: "qgAHAQUBAQACAw0="
+            value: "5 min"
+            hidden: true
+          - dps_val: "qgAHAQoBAQACAxI="
+            value: "10 min"
+            hidden: true
+          - dps_val: "qgAHAQ8BAQACAxc="
+            value: "15 min"
+            hidden: true
+  - entity: select
+    name: Voice volume
+    icon: "mdi:volume-high"
+    category: config
+    dps:
+      - id: 120
+        type: string
+        name: option
+        optional: true
+        mapping:
+          - dps_val: "qgACAhkb"
+            value: "25"
+          - dps_val: "qgACAjI0"
+            value: "50"
+          - dps_val: "qgACAlBS"
+            value: "80"
+          - dps_val: "qgACAmRm"
+            value: "100"
+          - dps_val: "qgACAxkc"
+            value: "25"
+            hidden: true
+          - dps_val: "qgACAzI1"
+            value: "50"
+            hidden: true
+          - dps_val: "qgACA1BT"
+            value: "80"
+            hidden: true
+          - dps_val: "qgACA2Rn"
+            value: "100"
+            hidden: true
+  - entity: sensor
+    name: Clean water alert
+    icon: "mdi:water-alert"
+    category: diagnostic
+    dps:
+      - id: 158
+        type: base64
+        name: sensor
+        optional: true
+        mask: "000000000000000000FF00"

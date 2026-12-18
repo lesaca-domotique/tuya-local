@@ -1,0 +1,32 @@
+# AJOUT ROCLE 18/12/2026 : alerte « eau propre vide » du robot Lefant M3 Max d'Isola.
+# Le robot pose l'alerte (DP158, 10e octet = 1) quand un rincage manque d'eau,
+# puis l'efface tout seul a l'etape suivante (constate le 18/12 : 18h58 -> 19h12).
+# Home Assistant la garde donc en memoire sous forme de notification LeSaCa
+# (point ORANGE sur la brique « Nettoyage ») jusqu'a ce que quelqu'un la supprime
+# dans LeSaCa, ou jusqu'au prochain depart du robot.
+automation:
+  - id: isola_robot_alerte_eau_propre
+    alias: "Isola robot - alerte eau propre vide"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: sensor.technique_lefant_m3_max_clean_water_alert
+        to: "1"
+    action:
+      - service: persistent_notification.create
+        data:
+          notification_id: lesaca_attention_nettoyage-rdc
+          title: "Robot Isola"
+          message: "Eau propre vide depuis {{ now().strftime('%Hh%M') }} : remplis le réservoir d'eau propre de la station."
+  - id: isola_robot_alerte_eau_propre_efface_au_depart
+    alias: "Isola robot - alerte eau propre effacee au depart"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: vacuum.lefant_m3_max
+        from: "docked"
+        to: "cleaning"
+    action:
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: lesaca_attention_nettoyage-rdc

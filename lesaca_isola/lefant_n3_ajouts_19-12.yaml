@@ -1,0 +1,12 @@
+  # AJOUT ROCLE 19/12/2026 : le statut brut du robot (DP5), tel qu'il l'envoie,
+  # pour que LeSaCa sache si un nettoyage est en cours (goto_wash, wash_mop,
+  # dust_collection, continuity_clear_charging...) ou fini (drying, charge_done, standby).
+  - entity: sensor
+    name: Robot status
+    icon: "mdi:robot-vacuum"
+    category: diagnostic
+    dps:
+      - id: 5
+        type: string
+        name: sensor
+        optional: true

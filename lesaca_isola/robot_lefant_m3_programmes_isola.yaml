@@ -1,0 +1,123 @@
+# AJOUT ROCLE 21/12/2026 : programmes de nettoyage du robot Lefant M3 Max d'Isola, faits par Home Assistant.
+# Pourquoi : le robot n'execute que les programmes de l'appli Lefant (DP154), qu'on ne sait pas ecrire ;
+# il garde les programmes Smart Life (DP32) mais ne les lance pas (essais du 21/12). Home Assistant lance
+# donc lui-meme le robot, avec la meme commande que le bouton Demarrer de LeSaCa (rideaux compris).
+#
+# 7 cases : input_text.robot_isola_programme_1 a _7. Case vide = case libre. Sinon, un JSON ecrit par LeSaCa :
+#   {"actif":true,"repete":true,"jours":[1,3,5],"date":"","heure":"09:30","lavage":true,"aspiration":"medium","eau":"Moyen"}
+#   actif      : true / false
+#   repete     : true = chaque semaine, aux jours de "jours" ; false = une seule fois, a la date "date"
+#   jours      : 1 = lundi ... 7 = dimanche (utilise si repete = true)
+#   date       : "AAAA-MM-JJ" (utilise si repete = false) ; apres son depart, le programme passe a actif = false
+#   heure      : "HH:MM", heure de Paris
+#   lavage     : true = aspirer et laver ; false = aspirer seulement
+#   aspiration : low, medium, high ou turbo (fan_speed_list du robot)
+#   eau        : Bas, Moyen ou Haut (options de select.technique_lefant_m3_max_nettoyage)
+# Si un programme ne peut pas partir (robot hors ligne ou deja en route), notification LeSaCa
+# lesaca_information_nettoyage-rdc.
+input_text:
+  robot_isola_programme_1:
+    name: "Robot Isola - programme 1"
+    max: 255
+    icon: mdi:calendar-clock
+  robot_isola_programme_2:
+    name: "Robot Isola - programme 2"
+    max: 255
+    icon: mdi:calendar-clock
+  robot_isola_programme_3:
+    name: "Robot Isola - programme 3"
+    max: 255
+    icon: mdi:calendar-clock
+  robot_isola_programme_4:
+    name: "Robot Isola - programme 4"
+    max: 255
+    icon: mdi:calendar-clock
+  robot_isola_programme_5:
+    name: "Robot Isola - programme 5"
+    max: 255
+    icon: mdi:calendar-clock
+  robot_isola_programme_6:
+    name: "Robot Isola - programme 6"
+    max: 255
+    icon: mdi:calendar-clock
+  robot_isola_programme_7:
+    name: "Robot Isola - programme 7"
+    max: 255
+    icon: mdi:calendar-clock
+
+automation:
+  - id: isola_robot_programmes
+    alias: "Isola robot - programmes de nettoyage"
+    mode: queued
+    trigger:
+      - platform: time_pattern
+        minutes: "/1"
+        seconds: 5
+    action:
+      - repeat:
+          for_each: [1, 2, 3, 4, 5, 6, 7]
+          sequence:
+            - variables:
+                case: "input_text.robot_isola_programme_{{ repeat.item }}"
+                brut: "{{ states('input_text.robot_isola_programme_' ~ repeat.item) }}"
+                p: >
+                  {% set b = states('input_text.robot_isola_programme_' ~ repeat.item) %}
+                  {% if b.startswith('{') %}{{ b | from_json }}{% else %}{{ {} }}{% endif %}
+                du: >
+                  {% set b = states('input_text.robot_isola_programme_' ~ repeat.item) %}
+                  {% if not b.startswith('{') %}false{% else %}
+                  {% set p = b | from_json %}
+                  {{ p.get('actif', false) and p.get('heure', '') == now().strftime('%H:%M')
+                     and ((p.get('repete', true) and now().isoweekday() in p.get('jours', []))
+                          or (not p.get('repete', true) and p.get('date', '') == now().strftime('%Y-%m-%d'))) }}
+                  {% endif %}
+            - if:
+                - condition: template
+                  value_template: "{{ du }}"
+              then:
+                - if:
+                    - condition: template
+                      value_template: >
+                        {{ states('vacuum.lefant_m3_max') in ['docked', 'idle'] }}
+                  then:
+                    - service: vacuum.set_fan_speed
+                      target:
+                        entity_id: vacuum.lefant_m3_max
+                      data:
+                        fan_speed: "{{ p.get('aspiration', 'medium') }}"
+                    - delay: "00:00:02"
+                    - service: "switch.turn_{{ 'on' if p.get('lavage', true) else 'off' }}"
+                      target:
+                        entity_id: switch.technique_lefant_m3_max_mopping
+                    - delay: "00:00:02"
+                    - if:
+                        - condition: template
+                          value_template: "{{ p.get('lavage', true) }}"
+                      then:
+                        - service: select.select_option
+                          target:
+                            entity_id: select.technique_lefant_m3_max_nettoyage
+                          data:
+                            option: "{{ p.get('eau', 'Moyen') }}"
+                        - delay: "00:00:02"
+                    - service: script.turn_on
+                      target:
+                        entity_id: script.isola_robot_lavage_avec_rideaux
+                  else:
+                    - service: persistent_notification.create
+                      data:
+                        notification_id: lesaca_information_nettoyage-rdc
+                        title: "Robot Isola"
+                        message: >
+                          Le programme de {{ p.get('heure', '') }} n'a pas pu partir : le robot était
+                          {{ 'hors ligne' if states('vacuum.lefant_m3_max') in ['unavailable', 'unknown'] else 'déjà en route' }}.
+                - if:
+                    - condition: template
+                      value_template: "{{ not p.get('repete', true) }}"
+                  then:
+                    - service: input_text.set_value
+                      target:
+                        entity_id: "{{ case }}"
+                      data:
+                        value: >
+                          {{ dict(p, actif=false) | to_json }}

@@ -1,0 +1,34 @@
+# AJOUT ROCLE 21/12/2026 : date et heure de la fin du dernier nettoyage du robot Lefant M3 Max d'Isola.
+# Le robot donne la duree (Clean time, DP6) et la surface (Cleaned area, DP7) du dernier nettoyage,
+# mais pas sa date. Home Assistant la retient ici, au moment ou le statut brut du robot
+# (sensor.technique_lefant_m3_max_robot_status) passe d'une etape de nettoyage a une etape « pret ».
+# LeSaCa l'affiche a cote du bilan : « 20/12 : 42 min · 15 m² ».
+input_datetime:
+  robot_isola_fin_dernier_nettoyage:
+    name: "Robot Isola - fin du dernier nettoyage"
+    has_date: true
+    has_time: true
+    icon: mdi:robot-vacuum
+
+automation:
+  - id: isola_robot_fin_dernier_nettoyage
+    alias: "Isola robot - fin du dernier nettoyage"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: sensor.technique_lefant_m3_max_robot_status
+    condition:
+      - condition: template
+        value_template: >
+          {% set nettoyage = ['smart','zone_clean','part_clean','cleaning','paused','wash_paused',
+             'relocating_pause','recharing_paused','goto_wash','wash_mop','dust_collection',
+             'continuity_clear_charging','goto_pos','relocating','fastmaping'] %}
+          {% set pret = ['goto_charge','relocating_recharge','charging','charge_done','drying','standby','sleep'] %}
+          {{ trigger.from_state is not none and trigger.to_state is not none
+             and trigger.from_state.state in nettoyage and trigger.to_state.state in pret }}
+    action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.robot_isola_fin_dernier_nettoyage
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"

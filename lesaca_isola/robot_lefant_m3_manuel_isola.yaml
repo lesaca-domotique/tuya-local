@@ -1,0 +1,56 @@
+# AJOUT ROCLE 22/12/2026 : depart du robot Lefant M3 Max d'Isola en MODE MANUEL, avec les rideaux.
+# Meme ouverture des rideaux que le mode auto (script.isola_robot_lavage_avec_rideaux du paquet
+# robot_lefant_m3_isola.yaml), puis, au lieu de lancer le nettoyage : le robot sort de sa station
+# en marche avant pendant input_number.robot_isola_sortie_station_s secondes, puis s'arrete et attend
+# les fleches de LeSaCa. Le retour (Terminer) et la fermeture des rideaux restent ceux du mode auto.
+# Le nombre de secondes se regle dans Home Assistant (Michel le mesure).
+input_number:
+  robot_isola_sortie_station_s:
+    name: "Robot Isola - sortie de station (s)"
+    min: 1
+    max: 15
+    step: 1
+    mode: box
+    unit_of_measurement: s
+    icon: mdi:timer-outline
+
+script:
+  isola_robot_manuel_avec_rideaux:
+    alias: "Isola robot - depart en mode manuel avec rideaux"
+    mode: single
+    sequence:
+      - service: switch.turn_on
+        target:
+          entity_id: switch.entree_rideau_entree_maintenir_ouvert
+      - service: cover.open_cover
+        target:
+          entity_id: cover.rideau_sous_lit_clos
+      - wait_template: "{{ is_state('cover.rideau_sous_lit_clos', 'open') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_bloquant_nettoyage-rdc
+              title: "Robot Isola"
+              message: "Le rideau sous le lit clos ne s'est pas ouvert en 60 s. Le robot ne part pas."
+          - stop: "Rideau B pas ouvert"
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: lesaca_bloquant_nettoyage-rdc
+      - delay: "00:00:05"
+      - service: vacuum.send_command
+        target:
+          entity_id: vacuum.lefant_m3_max
+        data:
+          command: forward
+      - delay:
+          seconds: "{{ states('input_number.robot_isola_sortie_station_s') | int(3) }}"
+      - service: vacuum.send_command
+        target:
+          entity_id: vacuum.lefant_m3_max
+        data:
+          command: stop

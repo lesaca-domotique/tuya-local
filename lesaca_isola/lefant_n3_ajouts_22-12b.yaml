@@ -1,0 +1,28 @@
+  # AJOUT ROCLE 22/12/2026 (Verrous 13, « Nettoyer autour ») : vacuum.clean_spot n'envoie rien si le robot n'est
+  # pas « en marche » (DP1) : c'est sans doute pourquoi « Nettoyer ici » n'avait rien fait le 08/12. Ce select
+  # ecrit le mode (DP4) directement : « Spot » = nettoyage de la zone autour du robot.
+  - entity: select
+    name: Clean mode
+    icon: "mdi:robot-vacuum-variant"
+    category: config
+    dps:
+      - id: 4
+        type: string
+        name: option
+        optional: true
+        mapping:
+          - dps_val: smart
+            value: Auto
+          - dps_val: pose
+            value: Spot
+  # Retour a la station apres un nettoyage de zone (DP109) : coupe pendant le mode manuel,
+  # pour qu'il s'arrete sur place et attende la commande suivante.
+  - entity: switch
+    name: Return after spot
+    icon: "mdi:home-import-outline"
+    category: config
+    dps:
+      - id: 109
+        type: boolean
+        name: switch
+        optional: true

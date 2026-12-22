@@ -242,9 +242,17 @@ script:
       # MODIF ROCLE 22/12/2026 (Verrous 31) : aspiration et eau remises le temps du nettoyage, puis recoupees
       - service: script.isola_robot_reglages_remettre
       - delay: "00:00:02"
-      - service: vacuum.clean_spot
+      # MODIF ROCLE 22/12/2026 : plus vacuum.clean_spot (rien n'est envoye si DP1 est faux) ; DP4 = pose ecrit
+      # directement, et pas de retour a la station a la fin (DP109 coupe) : il s'arrete et attend.
+      - service: switch.turn_off
         target:
-          entity_id: vacuum.lefant_m3_max
+          entity_id: switch.technique_lefant_m3_max_return_after_spot
+      - delay: "00:00:01"
+      - service: select.select_option
+        target:
+          entity_id: select.technique_lefant_m3_max_clean_mode
+        data:
+          option: Spot
       - wait_template: "{{ is_state('vacuum.lefant_m3_max', 'cleaning') }}"
         timeout: "00:00:30"
         continue_on_timeout: true

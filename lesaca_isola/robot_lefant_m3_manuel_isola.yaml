@@ -1,24 +1,34 @@
 # AJOUT ROCLE 22/12/2026 : depart du robot Lefant M3 Max d'Isola en MODE MANUEL, avec les rideaux.
-# Meme ouverture des rideaux que le mode auto (script.isola_robot_lavage_avec_rideaux du paquet
-# robot_lefant_m3_isola.yaml), puis, au lieu de lancer le nettoyage : le robot sort de sa station
-# en marche avant pendant input_number.robot_isola_sortie_station_s secondes, puis s'arrete et attend
-# les fleches de LeSaCa. Le retour (Terminer) et la fermeture des rideaux restent ceux du mode auto.
-# Le nombre de secondes se regle dans Home Assistant (Michel le mesure).
-input_number:
-  robot_isola_sortie_station_s:
-    name: "Robot Isola - sortie de station (s)"
-    min: 1
-    max: 15
-    step: 1
-    mode: box
-    unit_of_measurement: s
-    icon: mdi:timer-outline
+# MODIF ROCLE 22/12/2026 (N8 09h54) : le robot refuse les fleches tant qu'il est SUR sa station.
+# Pour sortir, il faut un vrai nettoyage : il quitte la station, cherche sa position (statut brut
+# « relocating », message vocal « location found » a la fin), puis on le met en pause : les fleches
+# de LeSaCa marchent alors. Plus de minuterie « sortie de station » (input_number retire).
+# - input_boolean.robot_isola_manuel : allume des Demarrer en manuel, eteint au retour a la station.
+#   Tant qu'il est allume, le bilan (robot_lefant_m3_bilan_isola.yaml) ne note pas de fin de nettoyage.
+# - input_boolean.robot_isola_manuel_pret : allume quand la position est trouvee et le robot en pause :
+#   LeSaCa degrise les fleches. Eteint au retour a la station.
+# Securite : si le robot n'a pas fini de chercher sa position en 2 min, pause quand meme et
+# alerte orange sur la carte Robot (lesaca_attention_vacuum-lefant-m3-max).
+# Le retour (Terminer) et la fermeture des rideaux restent ceux du mode auto.
+input_boolean:
+  robot_isola_manuel:
+    name: "Robot Isola - mode manuel en cours"
+    icon: mdi:gamepad-round-outline
+  robot_isola_manuel_pret:
+    name: "Robot Isola - pret pour les fleches"
+    icon: mdi:gamepad-round-up
 
 script:
   isola_robot_manuel_avec_rideaux:
     alias: "Isola robot - depart en mode manuel avec rideaux"
     mode: single
     sequence:
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.robot_isola_manuel_pret
+      - service: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.robot_isola_manuel
       - service: switch.turn_on
         target:
           entity_id: switch.entree_rideau_entree_maintenir_ouvert
@@ -32,6 +42,9 @@ script:
           - condition: template
             value_template: "{{ not wait.completed }}"
         then:
+          - service: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.robot_isola_manuel
           - service: persistent_notification.create
             data:
               notification_id: lesaca_bloquant_vacuum-lefant-m3-max
@@ -41,16 +54,52 @@ script:
       - service: persistent_notification.dismiss
         data:
           notification_id: lesaca_bloquant_vacuum-lefant-m3-max
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: lesaca_attention_vacuum-lefant-m3-max
       - delay: "00:00:05"
-      - service: vacuum.send_command
+      # Vrai nettoyage : seul ordre qui fait quitter la station.
+      - service: button.press
+        target:
+          entity_id: button.technique_lefant_m3_max_start
+      # On attend la FIN de la recherche de position (« location found ») : le statut brut quitte « relocating ».
+      - wait_for_trigger:
+          - platform: state
+            entity_id: sensor.technique_lefant_m3_max_robot_status
+            from: "relocating"
+        timeout: "00:02:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ wait.trigger is none }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_attention_vacuum-lefant-m3-max
+              title: "Robot Isola"
+              message: "Le robot n'a pas dit avoir trouvé sa position en 2 min. Il est mis en pause quand même : vérifie qu'il est bien sorti de sa station."
+      - service: vacuum.pause
         target:
           entity_id: vacuum.lefant_m3_max
-        data:
-          command: forward
-      - delay:
-          seconds: "{{ states('input_number.robot_isola_sortie_station_s') | int(3) }}"
-      - service: vacuum.send_command
+      - service: input_boolean.turn_on
         target:
-          entity_id: vacuum.lefant_m3_max
-        data:
-          command: stop
+          entity_id: input_boolean.robot_isola_manuel_pret
+
+automation:
+  - id: isola_robot_manuel_fin
+    alias: "Isola robot - fin du mode manuel au retour a la station"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: vacuum.lefant_m3_max
+        to: "docked"
+    condition:
+      - condition: state
+        entity_id: input_boolean.robot_isola_manuel
+        state: "on"
+    action:
+      - service: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.robot_isola_manuel
+            - input_boolean.robot_isola_manuel_pret

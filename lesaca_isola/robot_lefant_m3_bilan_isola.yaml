@@ -18,6 +18,11 @@ automation:
       - platform: state
         entity_id: sensor.technique_lefant_m3_max_robot_status
     condition:
+      # AJOUT ROCLE 22/12/2026 (N8) : pas de fin de nettoyage notee pendant le mode manuel
+      # (il demarre par un vrai nettoyage, puis se met en pause : ce n'est pas un nettoyage).
+      - condition: state
+        entity_id: input_boolean.robot_isola_manuel
+        state: "off"
       - condition: template
         value_template: >
           {% set nettoyage = ['smart','zone_clean','part_clean','cleaning','paused','wash_paused',

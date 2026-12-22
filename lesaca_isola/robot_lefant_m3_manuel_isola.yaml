@@ -50,6 +50,26 @@ input_number:
     unit_of_measurement: s
     mode: box
     icon: mdi:shoe-print
+  # AJOUT ROCLE 22/12/2026 (Nettoyer autour, version LeSaCa) : duree d'un quart de tour (½ tour = 5 s mesure par
+  # Michel) et longueur du 1er cote de la spirale
+  robot_isola_quart_de_tour_s:
+    name: "Robot Isola - duree d'un quart de tour"
+    min: 1
+    max: 5
+    step: 0.1
+    initial: 2.5
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:rotate-right
+  robot_isola_spirale_cote_s:
+    name: "Robot Isola - 1er cote de la spirale"
+    min: 0.5
+    max: 5
+    step: 0.1
+    initial: 1.5
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:square-rounded-outline
 
 script:
   isola_robot_manuel_avec_rideaux:
@@ -268,6 +288,53 @@ script:
               - condition: state
                 entity_id: vacuum.lefant_m3_max
                 state: "docked"
+        then:
+          - service: script.isola_robot_reglages_couper
+
+  # AJOUT ROCLE 22/12/2026 : « Nettoyer autour », VERSION LESACA (sans le mode « spot » du robot) :
+  # aspiration et eau remises, puis une spirale carree autour du point : avancer, quart de tour a droite,
+  # cotes de plus en plus longs (1, 1, 2, 2, 3, 3, 4, 4 fois le 1er cote), puis arret sur place,
+  # aspiration et eau recoupees : il attend la commande suivante.
+  isola_robot_nettoyage_autour_lesaca:
+    alias: "Isola robot - nettoyer autour (version LeSaCa, spirale)"
+    mode: single
+    sequence:
+      - service: script.isola_robot_reglages_remettre
+      - delay: "00:00:02"
+      - repeat:
+          for_each: [1, 1, 2, 2, 3, 3, 4, 4]
+          sequence:
+            - condition: state
+              entity_id: input_boolean.robot_isola_manuel
+              state: "on"
+            - service: vacuum.send_command
+              target:
+                entity_id: vacuum.lefant_m3_max
+              data:
+                command: forward
+            - delay:
+                milliseconds: "{{ (repeat.item * states('input_number.robot_isola_spirale_cote_s') | float(1.5) * 1000) | int }}"
+            - service: vacuum.send_command
+              target:
+                entity_id: vacuum.lefant_m3_max
+              data:
+                command: right
+            - delay:
+                milliseconds: "{{ (states('input_number.robot_isola_quart_de_tour_s') | float(2.5) * 1000) | int }}"
+            - service: vacuum.send_command
+              target:
+                entity_id: vacuum.lefant_m3_max
+              data:
+                command: stop
+      - service: vacuum.send_command
+        target:
+          entity_id: vacuum.lefant_m3_max
+        data:
+          command: stop
+      - if:
+          - condition: state
+            entity_id: input_boolean.robot_isola_manuel
+            state: "on"
         then:
           - service: script.isola_robot_reglages_couper
 

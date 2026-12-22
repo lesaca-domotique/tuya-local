@@ -266,7 +266,16 @@ script:
   # AJOUT ROCLE 22/12/2026 (Verrous points 19 et 24) : appui sur le robot au milieu des fleches :
   # nettoyage de la zone autour de lui (DP4 « pose »), puis il s'arrete et attend une commande.
   isola_robot_nettoyage_zone:
-    alias: "Isola robot - nettoyage de la zone (mode manuel)"
+    # MODIF ROCLE 22/12/2026 (Michel, 21h50) : le bouton « Nettoyer autour » de LeSaCa appelle ce script ; il lance
+    # maintenant la spirale LeSaCa. L'ancien contenu (mode « spot » du robot) est garde dans
+    # isola_robot_nettoyage_zone_spot_robot, pour un essai eventuel.
+    alias: "Isola robot - nettoyage de la zone (bouton Nettoyer autour)"
+    mode: single
+    sequence:
+      - service: script.isola_robot_nettoyage_autour_lesaca
+
+  isola_robot_nettoyage_zone_spot_robot:
+    alias: "Isola robot - nettoyage de la zone par le spot du robot (essai)"
     mode: single
     sequence:
       # MODIF ROCLE 22/12/2026 (Verrous 31) : aspiration et eau remises le temps du nettoyage, puis recoupees

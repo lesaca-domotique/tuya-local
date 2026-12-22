@@ -12,7 +12,7 @@
 #   heure      : "HH:MM", heure de Paris
 #   lavage     : true = aspirer et laver ; false = aspirer seulement
 #   aspiration : low, medium, high ou turbo (fan_speed_list du robot)
-#   eau        : Bas, Moyen ou Haut (options de select.technique_lefant_m3_max_nettoyage)
+#   eau        : Bas, Moyen ou Haut, traduits en low / medium / high pour select.technique_lefant_m3_max_nettoyage
 # Interrupteur general : input_boolean.robot_isola_programmes_actifs (eteint = aucun programme ne part).
 # MODIF ROCLE 22/12/2026 (Verrous point 9) : deux programmes qui se chevauchent : le premier lance garde la main,
 # l'autre ne part pas (notification bleue). Si un programme ne peut pas partir (robot hors ligne ou deja en route), notification LeSaCa
@@ -109,7 +109,9 @@ automation:
                           target:
                             entity_id: select.technique_lefant_m3_max_nettoyage
                           data:
-                            option: "{{ p.get('eau', 'Moyen') }}"
+                            # MODIF ROCLE 22/12/2026 (Verrous 26) : le select n'accepte que low / medium / high ;
+                            # « Haut » le 22/12 a 15h50 a arrete l'automatisation avant le depart.
+                            option: "{{ {'Bas': 'low', 'Moyen': 'medium', 'Haut': 'high'}.get(p.get('eau', 'Moyen'), p.get('eau', 'medium')) }}"
                         - delay: "00:00:02"
                     - service: script.turn_on
                       target:

@@ -70,8 +70,18 @@ input_number:
     unit_of_measurement: s
     mode: box
     icon: mdi:square-rounded-outline
+  # AJOUT ROCLE 22/12/2026 (Michel, 21h28, choix A) : la spirale complete est refaite plusieurs fois
+  robot_isola_spirale_repetitions:
+    name: "Robot Isola - nombre de spirales"
+    min: 1
+    max: 5
+    step: 1
+    initial: 2
+    mode: box
+    icon: mdi:repeat
 
 script:
+
   isola_robot_manuel_avec_rideaux:
     alias: "Isola robot - depart en mode manuel avec rideaux"
     mode: single
@@ -293,7 +303,8 @@ script:
 
   # AJOUT ROCLE 22/12/2026 : « Nettoyer autour », VERSION LESACA (sans le mode « spot » du robot) :
   # aspiration et eau remises, puis une spirale carree autour du point : avancer, quart de tour a droite,
-  # cotes de plus en plus longs (1, 1, 2, 2, 3, 3, 4, 4 fois le 1er cote), puis arret sur place,
+  # cotes de plus en plus longs (1, 1, 2, 2, 3, 3, 4, 4 fois le 1er cote), le tout refait
+  # input_number.robot_isola_spirale_repetitions fois (2 au depart), puis arret sur place,
   # aspiration et eau recoupees : il attend la commande suivante.
   isola_robot_nettoyage_autour_lesaca:
     alias: "Isola robot - nettoyer autour (version LeSaCa, spirale)"
@@ -302,30 +313,33 @@ script:
       - service: script.isola_robot_reglages_remettre
       - delay: "00:00:02"
       - repeat:
-          for_each: [1, 1, 2, 2, 3, 3, 4, 4]
+          count: "{{ states('input_number.robot_isola_spirale_repetitions') | int(2) }}"
           sequence:
-            - condition: state
-              entity_id: input_boolean.robot_isola_manuel
-              state: "on"
-            - service: vacuum.send_command
-              target:
-                entity_id: vacuum.lefant_m3_max
-              data:
-                command: forward
-            - delay:
-                milliseconds: "{{ (repeat.item * states('input_number.robot_isola_spirale_cote_s') | float(1.5) * 1000) | int }}"
-            - service: vacuum.send_command
-              target:
-                entity_id: vacuum.lefant_m3_max
-              data:
-                command: right
-            - delay:
-                milliseconds: "{{ (states('input_number.robot_isola_quart_de_tour_s') | float(2.5) * 1000) | int }}"
-            - service: vacuum.send_command
-              target:
-                entity_id: vacuum.lefant_m3_max
-              data:
-                command: stop
+          - repeat:
+              for_each: [1, 1, 2, 2, 3, 3, 4, 4]
+              sequence:
+                - condition: state
+                  entity_id: input_boolean.robot_isola_manuel
+                  state: "on"
+                - service: vacuum.send_command
+                  target:
+                    entity_id: vacuum.lefant_m3_max
+                  data:
+                    command: forward
+                - delay:
+                    milliseconds: "{{ (repeat.item * states('input_number.robot_isola_spirale_cote_s') | float(1.5) * 1000) | int }}"
+                - service: vacuum.send_command
+                  target:
+                    entity_id: vacuum.lefant_m3_max
+                  data:
+                    command: right
+                - delay:
+                    milliseconds: "{{ (states('input_number.robot_isola_quart_de_tour_s') | float(2.5) * 1000) | int }}"
+                - service: vacuum.send_command
+                  target:
+                    entity_id: vacuum.lefant_m3_max
+                  data:
+                    command: stop
       - service: vacuum.send_command
         target:
           entity_id: vacuum.lefant_m3_max

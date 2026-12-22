@@ -15,7 +15,7 @@
 #   eau        : Bas, Moyen ou Haut (options de select.technique_lefant_m3_max_nettoyage)
 # Interrupteur general : input_boolean.robot_isola_programmes_actifs (eteint = aucun programme ne part).
 # Si un programme ne peut pas partir (robot hors ligne ou deja en route), notification LeSaCa
-# lesaca_information_nettoyage-rdc.
+# lesaca_information_vacuum-lefant-m3-max.
 input_boolean:
   robot_isola_programmes_actifs:
     name: "Robot Isola - nettoyages programmes"
@@ -116,7 +116,7 @@ automation:
                   else:
                     - service: persistent_notification.create
                       data:
-                        notification_id: lesaca_information_nettoyage-rdc
+                        notification_id: lesaca_information_vacuum-lefant-m3-max
                         title: "Robot Isola"
                         message: >
                           Le programme de {{ p.get('heure', '') }} n'a pas pu partir : le robot était

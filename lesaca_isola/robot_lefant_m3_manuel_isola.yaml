@@ -34,13 +34,13 @@ script:
         then:
           - service: persistent_notification.create
             data:
-              notification_id: lesaca_bloquant_nettoyage-rdc
+              notification_id: lesaca_bloquant_vacuum-lefant-m3-max
               title: "Robot Isola"
               message: "Le rideau sous le lit clos ne s'est pas ouvert en 60 s. Le robot ne part pas."
           - stop: "Rideau B pas ouvert"
       - service: persistent_notification.dismiss
         data:
-          notification_id: lesaca_bloquant_nettoyage-rdc
+          notification_id: lesaca_bloquant_vacuum-lefant-m3-max
       - delay: "00:00:05"
       - service: vacuum.send_command
         target:

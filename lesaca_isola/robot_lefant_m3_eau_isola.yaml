@@ -15,7 +15,7 @@ automation:
     action:
       - service: persistent_notification.create
         data:
-          notification_id: lesaca_attention_nettoyage-rdc
+          notification_id: lesaca_attention_vacuum-lefant-m3-max
           title: "Robot Isola"
           message: "Eau propre vide depuis {{ now().strftime('%Hh%M') }} : remplis le réservoir d'eau propre de la station."
   - id: isola_robot_alerte_eau_propre_efface_au_depart
@@ -29,4 +29,4 @@ automation:
     action:
       - service: persistent_notification.dismiss
         data:
-          notification_id: lesaca_attention_nettoyage-rdc
+          notification_id: lesaca_attention_vacuum-lefant-m3-max

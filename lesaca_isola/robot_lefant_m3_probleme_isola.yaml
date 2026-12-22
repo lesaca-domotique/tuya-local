@@ -2,7 +2,33 @@
 # (son bouton s'allume en rouge ; DP28 « fault » different de 0 : Tuya Local met alors le robot a l'etat « error »).
 # Notification LeSaCa lesaca_bloquant_vacuum-lefant-m3-max (point rouge sur la carte Robot, message dans la fenetre).
 # Effacee au prochain depart du robot, ou par « Supprimer » dans LeSaCa.
+# AJOUT ROCLE 22/12/2026 (Verrous 14) : le 22/12 a midi (plus d'eau, bouton rouge), le robot n'a signale AUCUNE
+# erreur a Home Assistant (ni etat error, ni capteur Probleme). On lit donc aussi le code d'evenement de la station
+# (DP160, capteurs ajoutes au profil par lefant_n3_ajouts_22-12.yaml) : tout code autre que 0 = alerte ROUGE.
 automation:
+  - id: isola_robot_alerte_station
+    alias: "Isola robot - alerte evenement de la station"
+    mode: queued
+    trigger:
+      - platform: state
+        entity_id: sensor.technique_lefant_m3_max_station_event_time
+    condition:
+      - condition: template
+        value_template: >
+          {{ trigger.from_state is not none and trigger.from_state.state not in ['unknown', 'unavailable']
+             and states('sensor.technique_lefant_m3_max_station_event_code') not in ['0', 'unknown', 'unavailable'] }}
+    action:
+      - variables:
+          code: "{{ states('sensor.technique_lefant_m3_max_station_event_code') | int(-1) }}"
+          textes:
+            1: "Plus d'eau propre : remplis le réservoir d'eau propre de la station."
+      - service: persistent_notification.create
+        data:
+          notification_id: lesaca_bloquant_vacuum-lefant-m3-max
+          title: "Robot Isola"
+          message: >
+            {{ textes.get(code, 'La station signale un problème (code ' ~ code ~ ') : va la voir.') }}
+            ({{ now().strftime('%Hh%M') }})
   - id: isola_robot_alerte_probleme
     alias: "Isola robot - alerte probleme signale par le robot"
     mode: single

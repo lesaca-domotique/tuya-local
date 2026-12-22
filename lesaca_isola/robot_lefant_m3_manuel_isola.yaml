@@ -57,13 +57,17 @@ script:
     mode: single
     sequence:
       # Verrous 28 : deja hors de la station -> directement en telecommande
+      # MODIF ROCLE 22/12/2026 (N28 20h46) : « hors de la station » = un mode manuel deja en cours (position
+      # trouvee), et non « pas docked » : sur sa station, charge finie, le robot passe en veille (sleep = idle) ;
+      # Demarrer l'envoyait alors en telecommande sur place, sans depart, puis la fin du mode manuel coupait tout.
       - if:
-          - condition: template
-            value_template: "{{ not is_state('vacuum.lefant_m3_max', 'docked') }}"
+          - condition: state
+            entity_id: input_boolean.robot_isola_manuel
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.robot_isola_manuel_pret
+            state: "on"
         then:
-          - service: input_boolean.turn_on
-            target:
-              entity_id: input_boolean.robot_isola_manuel
           - service: script.isola_robot_telecommande
           - stop: "Deja hors de la station"
       - service: input_boolean.turn_off

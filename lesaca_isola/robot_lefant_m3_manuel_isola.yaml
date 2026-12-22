@@ -10,6 +10,15 @@
 # Securite : si le robot n'a pas fini de chercher sa position en 2 min, pause quand meme et
 # alerte orange sur la carte Robot (lesaca_attention_vacuum-lefant-m3-max).
 # MODIF ROCLE 22/12/2026 : position trouvee -> appui tres bref sur Tourner (mode telecommande), plus de pause.
+# MODIF ROCLE 22/12/2026 (Verrous 27, historique 16h29-16h32) : au depart, le robot lave d'abord sa serpillere
+# (wash_mop) puis repasse « charging » = docked AVANT de sortir : la fin du mode manuel se declenchait la.
+# Elle n'a plus lieu que si la position a ete trouvee (manuel_pret on) ou si le depart n'est plus en cours.
+# AJOUT ROCLE 22/12/2026 (Verrous 28) : Demarrer quand le robot est deja hors de la station = retour direct en
+# telecommande, sans nouveau depart ni nouvelle recherche de position.
+# AJOUT ROCLE 22/12/2026 (Verrous 31) : pendant le mode manuel, aspiration et eau coupees (il ne fait que bouger) ;
+# reglages gardes dans input_text.robot_isola_reglages_avant_manuel et remis au retour a la station.
+# AJOUT ROCLE 22/12/2026 (Verrous 29) : script.isola_robot_petit_pas (appui bref = petit pas fixe, duree
+# input_number.robot_isola_petit_pas_s, fait par Home Assistant sans attendre le telephone).
 # Le retour (Terminer) et la fermeture des rideaux restent ceux du mode auto.
 input_boolean:
   robot_isola_manuel:
@@ -23,11 +32,40 @@ input_boolean:
     name: "Robot Isola - dernier nettoyage en manuel"
     icon: mdi:gamepad-round-outline
 
+input_text:
+  # AJOUT ROCLE 22/12/2026 (Verrous 31) : aspiration, lavage et eau avant le mode manuel (JSON)
+  robot_isola_reglages_avant_manuel:
+    name: "Robot Isola - reglages avant le mode manuel"
+    max: 255
+    icon: mdi:content-save-outline
+
+input_number:
+  # AJOUT ROCLE 22/12/2026 (Verrous 29) : duree d'un petit pas (appui bref sur une fleche)
+  robot_isola_petit_pas_s:
+    name: "Robot Isola - duree d'un petit pas"
+    min: 0.1
+    max: 2
+    step: 0.05
+    initial: 0.5
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:shoe-print
+
 script:
   isola_robot_manuel_avec_rideaux:
     alias: "Isola robot - depart en mode manuel avec rideaux"
     mode: single
     sequence:
+      # Verrous 28 : deja hors de la station -> directement en telecommande
+      - if:
+          - condition: template
+            value_template: "{{ not is_state('vacuum.lefant_m3_max', 'docked') }}"
+        then:
+          - service: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.robot_isola_manuel
+          - service: script.isola_robot_telecommande
+          - stop: "Deja hors de la station"
       - service: input_boolean.turn_off
         target:
           entity_id: input_boolean.robot_isola_manuel_pret
@@ -72,7 +110,7 @@ script:
           - platform: state
             entity_id: sensor.technique_lefant_m3_max_robot_status
             from: "relocating"
-        timeout: "00:02:00"
+        timeout: "00:04:00"
         continue_on_timeout: true
       - if:
           - condition: template
@@ -82,7 +120,14 @@ script:
             data:
               notification_id: lesaca_attention_vacuum-lefant-m3-max
               title: "Robot Isola"
-              message: "Le robot n'a pas dit avoir trouvé sa position en 2 min. Il passe quand même en mode manuel : vérifie qu'il est bien sorti de sa station."
+              message: "Le robot n'a pas dit avoir trouvé sa position en 4 min. Il passe quand même en mode manuel : vérifie qu'il est bien sorti de sa station."
+      - service: script.isola_robot_telecommande
+
+  # AJOUT ROCLE 22/12/2026 : passage en telecommande (Verrous 14) + reglages coupes (Verrous 31)
+  isola_robot_telecommande:
+    alias: "Isola robot - passage en telecommande (mode manuel)"
+    mode: single
+    sequence:
       # MODIF ROCLE 22/12/2026 (Verrous point 14) : plus de pause. Un appui tres bref sur « Tourner »
       # (tourner puis arreter aussitot) fait passer le robot en mode telecommande, comme l'appli Lefant.
       - service: vacuum.send_command
@@ -98,6 +143,91 @@ script:
       - service: input_boolean.turn_on
         target:
           entity_id: input_boolean.robot_isola_manuel_pret
+      - service: script.isola_robot_reglages_couper
+
+  # AJOUT ROCLE 22/12/2026 (Verrous 31) : garde les reglages (une seule fois par mode manuel) puis coupe
+  # aspiration et eau
+  isola_robot_reglages_couper:
+    alias: "Isola robot - couper aspiration et eau (mode manuel)"
+    mode: single
+    sequence:
+      - if:
+          - condition: template
+            value_template: "{{ not states('input_text.robot_isola_reglages_avant_manuel').startswith('{') }}"
+        then:
+          - service: input_text.set_value
+            target:
+              entity_id: input_text.robot_isola_reglages_avant_manuel
+            data:
+              value: >
+                {{ {'fan': state_attr('vacuum.lefant_m3_max', 'fan_speed') or 'medium',
+                    'mop': states('switch.technique_lefant_m3_max_mopping'),
+                    'eau': states('select.technique_lefant_m3_max_nettoyage')} | to_json }}
+      - service: vacuum.set_fan_speed
+        target:
+          entity_id: vacuum.lefant_m3_max
+        data:
+          fan_speed: "off"
+      - delay: "00:00:02"
+      - service: switch.turn_off
+        target:
+          entity_id: switch.technique_lefant_m3_max_mopping
+
+  # AJOUT ROCLE 22/12/2026 (Verrous 31) : remet les reglages d'avant le mode manuel
+  isola_robot_reglages_remettre:
+    alias: "Isola robot - remettre aspiration et eau"
+    mode: single
+    sequence:
+      - variables:
+          r: >
+            {% set b = states('input_text.robot_isola_reglages_avant_manuel') %}
+            {% if b.startswith('{') %}{{ b | from_json }}{% else %}{{ {} }}{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ r.get('fan') is not none }}"
+        then:
+          - service: vacuum.set_fan_speed
+            target:
+              entity_id: vacuum.lefant_m3_max
+            data:
+              fan_speed: "{{ r.get('fan') }}"
+          - delay: "00:00:02"
+          - service: "switch.turn_{{ 'on' if r.get('mop') == 'on' else 'off' }}"
+            target:
+              entity_id: switch.technique_lefant_m3_max_mopping
+          - if:
+              - condition: template
+                value_template: "{{ r.get('mop') == 'on' and r.get('eau') not in [none, 'unknown', 'unavailable'] }}"
+            then:
+              - delay: "00:00:02"
+              - service: select.select_option
+                target:
+                  entity_id: select.technique_lefant_m3_max_nettoyage
+                data:
+                  option: "{{ r.get('eau') }}"
+
+  # AJOUT ROCLE 22/12/2026 (Verrous 29) : appui bref sur une fleche = un petit pas fixe
+  # (appel : script.isola_robot_petit_pas avec variables commande = forward / left / right / reverse)
+  isola_robot_petit_pas:
+    alias: "Isola robot - petit pas (mode manuel)"
+    mode: queued
+    fields:
+      commande:
+        description: "forward, left, right ou reverse"
+        example: left
+    sequence:
+      - service: vacuum.send_command
+        target:
+          entity_id: vacuum.lefant_m3_max
+        data:
+          command: "{{ commande }}"
+      - delay:
+          milliseconds: "{{ (states('input_number.robot_isola_petit_pas_s') | float(0.5) * 1000) | int }}"
+      - service: vacuum.send_command
+        target:
+          entity_id: vacuum.lefant_m3_max
+        data:
+          command: stop
 
   # AJOUT ROCLE 22/12/2026 (Verrous points 19 et 24) : appui sur le robot au milieu des fleches :
   # nettoyage de la zone autour de lui (DP4 « pose »), puis il s'arrete et attend une commande.
@@ -105,9 +235,29 @@ script:
     alias: "Isola robot - nettoyage de la zone (mode manuel)"
     mode: single
     sequence:
+      # MODIF ROCLE 22/12/2026 (Verrous 31) : aspiration et eau remises le temps du nettoyage, puis recoupees
+      - service: script.isola_robot_reglages_remettre
+      - delay: "00:00:02"
       - service: vacuum.clean_spot
         target:
           entity_id: vacuum.lefant_m3_max
+      - wait_template: "{{ is_state('vacuum.lefant_m3_max', 'cleaning') }}"
+        timeout: "00:00:30"
+        continue_on_timeout: true
+      - wait_template: "{{ not is_state('vacuum.lefant_m3_max', 'cleaning') }}"
+        timeout: "00:15:00"
+        continue_on_timeout: true
+      - if:
+          - condition: state
+            entity_id: input_boolean.robot_isola_manuel
+            state: "on"
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: vacuum.lefant_m3_max
+                state: "docked"
+        then:
+          - service: script.isola_robot_reglages_couper
 
 automation:
   - id: isola_robot_manuel_fin
@@ -121,7 +271,23 @@ automation:
       - condition: state
         entity_id: input_boolean.robot_isola_manuel
         state: "on"
+      # MODIF ROCLE 22/12/2026 (Verrous 27) : pas pendant le depart (lavage de serpillere puis « charging »)
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_boolean.robot_isola_manuel_pret
+            state: "on"
+          - condition: state
+            entity_id: script.isola_robot_manuel_avec_rideaux
+            state: "off"
     action:
+      # AJOUT ROCLE 22/12/2026 (Verrous 31) : reglages d'avant le mode manuel remis, puis oublies
+      - service: script.isola_robot_reglages_remettre
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.robot_isola_reglages_avant_manuel
+        data:
+          value: "-"
       # AJOUT ROCLE 22/12/2026 (Verrous point 13) : le mode manuel compte comme dernier nettoyage, marque « manuel ».
       - service: input_datetime.set_datetime
         target:

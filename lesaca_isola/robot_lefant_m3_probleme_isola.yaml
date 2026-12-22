@@ -1,0 +1,32 @@
+# AJOUT ROCLE 22/12/2026 (Verrous point 12b) : alerte ROUGE quand le robot Lefant M3 Max d'Isola signale un probleme
+# (son bouton s'allume en rouge ; DP28 « fault » different de 0 : Tuya Local met alors le robot a l'etat « error »).
+# Notification LeSaCa lesaca_bloquant_vacuum-lefant-m3-max (point rouge sur la carte Robot, message dans la fenetre).
+# Effacee au prochain depart du robot, ou par « Supprimer » dans LeSaCa.
+automation:
+  - id: isola_robot_alerte_probleme
+    alias: "Isola robot - alerte probleme signale par le robot"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: vacuum.lefant_m3_max
+        to: "error"
+    action:
+      - service: persistent_notification.create
+        data:
+          notification_id: lesaca_bloquant_vacuum-lefant-m3-max
+          title: "Robot Isola"
+          message: "Le robot signale un problème depuis {{ now().strftime('%Hh%M') }} : va le voir (son bouton est rouge)."
+  - id: isola_robot_alerte_probleme_efface_au_depart
+    alias: "Isola robot - alerte probleme effacee au depart"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: vacuum.lefant_m3_max
+        to: "cleaning"
+    condition:
+      - condition: template
+        value_template: "{{ trigger.from_state is not none and trigger.from_state.state in ['docked', 'idle', 'error'] }}"
+    action:
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: lesaca_bloquant_vacuum-lefant-m3-max

@@ -32,6 +32,10 @@ automation:
           {{ trigger.from_state is not none and trigger.to_state is not none
              and trigger.from_state.state in nettoyage and trigger.to_state.state in pret }}
     action:
+      # AJOUT ROCLE 22/12/2026 (Verrous point 13) : nettoyage automatique -> pas « manuel »
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.robot_isola_dernier_manuel
       - service: input_datetime.set_datetime
         target:
           entity_id: input_datetime.robot_isola_fin_dernier_nettoyage

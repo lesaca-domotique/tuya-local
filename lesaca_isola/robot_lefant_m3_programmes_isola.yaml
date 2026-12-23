@@ -99,13 +99,10 @@ automation:
                 - if:
                     - condition: template
                       value_template: >
-                        {{ states('vacuum.lefant_m3_max') in ['docked', 'idle'] }}
+                        {# MODIF ROCLE 23/12/2026 (N48) : jamais pendant un mode manuel (« tu restes en mode manuel ») #}
+                        {{ states('vacuum.lefant_m3_max') in ['docked', 'idle']
+                           and is_state('input_select.robot_isola_etat_manuel', 'Arrete') }}
                   then:
-                    # AJOUT ROCLE 23/12/2026 (refonte du mode manuel) : un mode manuel encore ouvert est d'abord ferme
-                    # par sa porte de sortie (reglages habituels remis), AVANT de garder et poser ceux du programme
-                    - service: script.isola_robot_manuel_fin
-                      data:
-                        raison: auto
                     # AJOUT ROCLE 23/12/2026 (Verrous P7) : garde les reglages de la fenetre Robot, remis a la fin
                     - service: input_text.set_value
                       target:
@@ -155,6 +152,8 @@ automation:
                         message: >
                           {{ 'Le robot était hors ligne : le nettoyage programmé de ' ~ p.get('heure', '') ~ ' n’est pas parti.'
                              if states('vacuum.lefant_m3_max') in ['unavailable', 'unknown']
+                             else 'Le nettoyage programmé de ' ~ p.get('heure', '') ~ ' n’est pas parti : le robot était en mode manuel.'
+                             if not is_state('input_select.robot_isola_etat_manuel', 'Arrete')
                              else 'Le nettoyage programmé de ' ~ p.get('heure', '') ~ ' n’est pas parti : un autre nettoyage était en cours. Le premier lancé garde la main.' }}
                 - if:
                     - condition: template

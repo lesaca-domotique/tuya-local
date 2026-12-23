@@ -7,8 +7,9 @@
 #    Les interrupteurs lus par LeSaCa (robot_isola_manuel, robot_isola_manuel_pret) en sont la COPIE, tenue par une
 #    seule automatisation : personne d'autre ne les ecrit.
 # 2. UNE SEULE PORTE DE SORTIE : script.isola_robot_manuel_fin. Elle remet les reglages habituels et repasse a
-#    « Arrete ». Elle est appelee : retour a la station, depart auto ou programme, redemarrage de Home Assistant,
-#    robot laisse seul 30 min (il rentre d'abord).
+#    « Arrete ». Elle est appelee : retour a la station (Terminer), depart auto demande depuis LeSaCa, redemarrage
+#    de Home Assistant si le robot est deja a la station. MODIF ROCLE 23/12/2026 (N48, « tu RESTES en mode manuel
+#    quoi qu'il arrive ») : plus de fin au bout de 30 min, et un programme ne part pas pendant un mode manuel.
 # 3. Reglages habituels (aspiration, lavage, debit d'eau) gardes UNE fois, au Depart, toujours valides (jamais
 #    « unknown ») ; remis UNE fois, par la porte de sortie (et le temps d'un « Nettoyer autour »).
 # 4. Pendant la telecommande : aspiration coupee, lavage laisse en marche, eau au plus faible. Le robot refuse
@@ -38,7 +39,9 @@ input_select:
       - Normal
       - Sans attente
       - Freinage
-    initial: Sans attente
+    # MODIF ROCLE 23/12/2026 (N49) : « Sans attente » avec 0 s n'envoyait que « stop » (Tuya Local regroupe deux
+    # ordres envoyes en meme temps) : retour a « Normal », qui marchait (environ 9 appuis par tour)
+    initial: Normal
     icon: mdi:tune-variant
 
 input_boolean:
@@ -81,7 +84,7 @@ input_number:
     min: 0
     max: 2
     step: 0.01
-    initial: 0
+    initial: 0.05
     unit_of_measurement: s
     mode: box
     icon: mdi:rotate-right
@@ -427,14 +430,49 @@ script:
         target:
           entity_id: switch.technique_lefant_m3_max_return_after_spot
       - delay: "00:00:01"
+      # MODIF ROCLE 23/12/2026 (N50/N51) : le mode « pose » seul (DP4) n'a rien declenche : on le choisit, puis on
+      # donne l'ordre de marche (DP1, bouton Start), qui part dans le mode choisi.
       - service: select.select_option
         target:
           entity_id: select.technique_lefant_m3_max_clean_mode
         data:
           option: Spot
+      - delay: "00:00:02"
+      - service: button.press
+        target:
+          entity_id: button.technique_lefant_m3_max_start
       - wait_template: "{{ is_state('vacuum.lefant_m3_max', 'cleaning') }}"
         timeout: "00:00:30"
         continue_on_timeout: true
+      # Securite : s'il part en nettoyage COMPLET (statut « smart » ou « relocating ») au lieu de la zone, on l'arrete
+      # aussitot et on le dit.
+      - delay: "00:00:05"
+      - if:
+          - condition: template
+            value_template: "{{ states('sensor.technique_lefant_m3_max_robot_status') in ['smart', 'relocating'] }}"
+        then:
+          - service: vacuum.send_command
+            target:
+              entity_id: vacuum.lefant_m3_max
+            data:
+              command: left
+          - service: vacuum.send_command
+            target:
+              entity_id: vacuum.lefant_m3_max
+            data:
+              command: stop
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_attention_vacuum-lefant-m3-max
+              title: "Robot Isola"
+              message: "Le robot est parti en nettoyage complet au lieu de nettoyer autour de lui : arrêté. Il reste en mode manuel."
+          - service: script.isola_robot_reglages_minimum
+          - service: input_select.select_option
+            target:
+              entity_id: input_select.robot_isola_etat_manuel
+            data:
+              option: Telecommande
+          - stop: "Nettoyage complet au lieu de la zone"
       - if:
           - condition: template
             value_template: "{{ not wait.completed }}"
@@ -548,22 +586,3 @@ automation:
       - service: script.isola_robot_manuel_fin
         data:
           raison: redemarrage
-
-  # Fin 4 : robot laisse seul en telecommande 30 min : il rentre a la station (la fin 1 fait le reste)
-  - id: isola_robot_manuel_abandon
-    alias: "Isola robot - mode manuel abandonne 30 min : retour a la station"
-    mode: single
-    trigger:
-      - platform: state
-        entity_id: input_select.robot_isola_etat_manuel
-        to: Telecommande
-        for: "00:30:00"
-    action:
-      - service: persistent_notification.create
-        data:
-          notification_id: lesaca_information_vacuum-lefant-m3-max
-          title: "Robot Isola"
-          message: "Mode manuel sans commande depuis 30 min : le robot rentre à sa station."
-      - service: script.turn_on
-        target:
-          entity_id: script.isola_robot_retour_base_avec_rideaux

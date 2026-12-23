@@ -39,6 +39,9 @@ input_select:
       - Normal
       - Sans attente
       - Freinage
+      # AJOUT ROCLE 23/12/2026 (18h07, essai demande par Michel) : arreter la rotation par un autre ordre que « stop »
+      - Arret par pause
+      - Arret par switch_go
     # MODIF ROCLE 23/12/2026 (17h30, point 4) : « Normal » (tourne, attend, arrete), la seule manière prouvée
     initial: Normal
     icon: mdi:tune-variant
@@ -387,6 +390,38 @@ script:
                   entity_id: vacuum.lefant_m3_max
                 data:
                   command: stop
+          # AJOUT ROCLE 23/12/2026 (18h07, essai) : arret par « pause » (DP2) au lieu de « stop »
+          - conditions:
+              - condition: state
+                entity_id: input_select.robot_isola_petit_pas_methode
+                state: Arret par pause
+            sequence:
+              - service: vacuum.send_command
+                target:
+                  entity_id: vacuum.lefant_m3_max
+                data:
+                  command: "{{ commande }}"
+              - delay:
+                  milliseconds: "{{ duree }}"
+              - service: vacuum.pause
+                target:
+                  entity_id: vacuum.lefant_m3_max
+          # AJOUT ROCLE 23/12/2026 (18h07, essai) : arret par « switch_go = false » (DP1, vacuum.turn_off)
+          - conditions:
+              - condition: state
+                entity_id: input_select.robot_isola_petit_pas_methode
+                state: Arret par switch_go
+            sequence:
+              - service: vacuum.send_command
+                target:
+                  entity_id: vacuum.lefant_m3_max
+                data:
+                  command: "{{ commande }}"
+              - delay:
+                  milliseconds: "{{ duree }}"
+              - service: vacuum.turn_off
+                target:
+                  entity_id: vacuum.lefant_m3_max
         default:
           - service: vacuum.send_command
             target:

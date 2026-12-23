@@ -32,6 +32,21 @@ input_boolean:
     name: "Robot Isola - dernier nettoyage en manuel"
     icon: mdi:gamepad-round-outline
 
+input_select:
+  # AJOUT ROCLE 23/12/2026 (Verrous R1, « fais mieux ») : 3 manieres de faire un petit pas en rotation, a essayer
+  # - « Normal »       : tourner, attendre la duree, arreter
+  # - « Sans attente » : l'ordre d'arret part sans attendre la reponse du robot au 1er ordre
+  #                      (si les 40 degres viennent du temps de reponse, ils diminuent)
+  # - « Freinage »     : tourner, puis tourner dans l'autre sens un court instant (frein), puis arreter
+  robot_isola_petit_pas_methode:
+    name: "Robot Isola - maniere de faire un petit pas"
+    options:
+      - Normal
+      - Sans attente
+      - Freinage
+    initial: Sans attente
+    icon: mdi:tune-variant
+
 input_text:
   # AJOUT ROCLE 22/12/2026 (Verrous 31) : aspiration, lavage et eau avant le mode manuel (JSON)
   robot_isola_reglages_avant_manuel:
@@ -47,15 +62,36 @@ input_text:
 
 input_number:
   # AJOUT ROCLE 22/12/2026 (Verrous 29) : duree d'un petit pas (appui bref sur une fleche)
+  # MODIF ROCLE 23/12/2026 (Verrous R3, N45) : cette duree ne sert plus qu'a l'AVANCEE (un peu plus courte)
   robot_isola_petit_pas_s:
-    name: "Robot Isola - duree d'un petit pas"
-    min: 0.1
+    name: "Robot Isola - duree d'un petit pas en avant"
+    min: 0
     max: 2
-    step: 0.05
-    initial: 0.18
+    step: 0.01
+    initial: 0.12
     unit_of_measurement: s
     mode: box
     icon: mdi:shoe-print
+  # AJOUT ROCLE 23/12/2026 (Verrous R1, N43) : la ROTATION a sa propre duree. Mesure : ~40 degres fixes par appui
+  # (0,5 s = 72 degres, 0,18 s = 51 degres). Pour faire mieux, deux essais possibles (methode ci-dessous).
+  robot_isola_petit_pas_rotation_s:
+    name: "Robot Isola - duree d'un petit pas en rotation"
+    min: 0
+    max: 2
+    step: 0.01
+    initial: 0
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:rotate-right
+  robot_isola_petit_pas_freinage_s:
+    name: "Robot Isola - duree du freinage d'un petit pas"
+    min: 0
+    max: 1
+    step: 0.01
+    initial: 0.15
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:car-brake-hold
   # AJOUT ROCLE 22/12/2026 (Nettoyer autour, version LeSaCa) : duree d'un quart de tour (½ tour = 5 s mesure par
   # Michel) et longueur du 1er cote de la spirale
   # MODIF ROCLE 23/12/2026 (Verrous P3, P5, N44) : le robot tourne ~4 fois plus vite que prevu (un tour en 5 petits pas
@@ -65,7 +101,7 @@ input_number:
     min: 0.2
     max: 5
     step: 0.05
-    initial: 0.6
+    initial: 0.8
     unit_of_measurement: s
     mode: box
     icon: mdi:rotate-right
@@ -273,26 +309,49 @@ script:
 
   # AJOUT ROCLE 22/12/2026 (Verrous 29) : appui bref sur une fleche = un petit pas fixe
   # (appel : script.isola_robot_petit_pas avec variables commande = forward / left / right / reverse)
+  # MODIF ROCLE 23/12/2026 (Verrous R1/R3) : duree propre a l'avancee et a la rotation ; 3 manieres (input_select).
   isola_robot_petit_pas:
-    alias: "Isola robot - petit pas (mode manuel)"
+    alias: Isola robot - petit pas (mode manuel)
     mode: queued
     fields:
-      commande:
-        description: "forward, left, right ou reverse"
-        example: left
+      commande: {description: 'forward, left ou right', example: left}
     sequence:
+    - choose:
+      - conditions:
+        - {condition: state, entity_id: input_select.robot_isola_petit_pas_methode, state: Sans attente}
+        sequence:
+        - parallel:
+          - service: vacuum.send_command
+            target: {entity_id: vacuum.lefant_m3_max}
+            data: {command: '{{ commande }}'}
+          - sequence:
+            - delay: {milliseconds: '{{ ((states(''input_number.robot_isola_petit_pas_rotation_s'') if commande in [''left'', ''right''] else states(''input_number.robot_isola_petit_pas_s'')) | float(0) * 1000) | int }}'}
+            - service: vacuum.send_command
+              target: {entity_id: vacuum.lefant_m3_max}
+              data: {command: stop}
+      - conditions:
+        - {condition: state, entity_id: input_select.robot_isola_petit_pas_methode, state: Freinage}
+        - {condition: template, value_template: '{{ commande in [''left'', ''right''] }}'}
+        sequence:
+        - service: vacuum.send_command
+          target: {entity_id: vacuum.lefant_m3_max}
+          data: {command: '{{ commande }}'}
+        - delay: {milliseconds: '{{ ((states(''input_number.robot_isola_petit_pas_rotation_s'') if commande in [''left'', ''right''] else states(''input_number.robot_isola_petit_pas_s'')) | float(0) * 1000) | int }}'}
+        - service: vacuum.send_command
+          target: {entity_id: vacuum.lefant_m3_max}
+          data: {command: '{{ ''right'' if commande == ''left'' else ''left'' }}'}
+        - delay: {milliseconds: '{{ (states(''input_number.robot_isola_petit_pas_freinage_s'') | float(0.15) * 1000) | int }}'}
+        - service: vacuum.send_command
+          target: {entity_id: vacuum.lefant_m3_max}
+          data: {command: stop}
+      default:
       - service: vacuum.send_command
-        target:
-          entity_id: vacuum.lefant_m3_max
-        data:
-          command: "{{ commande }}"
-      - delay:
-          milliseconds: "{{ (states('input_number.robot_isola_petit_pas_s') | float(0.5) * 1000) | int }}"
+        target: {entity_id: vacuum.lefant_m3_max}
+        data: {command: '{{ commande }}'}
+      - delay: {milliseconds: '{{ ((states(''input_number.robot_isola_petit_pas_rotation_s'') if commande in [''left'', ''right''] else states(''input_number.robot_isola_petit_pas_s'')) | float(0) * 1000) | int }}'}
       - service: vacuum.send_command
-        target:
-          entity_id: vacuum.lefant_m3_max
-        data:
-          command: stop
+        target: {entity_id: vacuum.lefant_m3_max}
+        data: {command: stop}
 
   # AJOUT ROCLE 22/12/2026 (Verrous points 19 et 24) : appui sur le robot au milieu des fleches :
   # nettoyage de la zone autour de lui (DP4 « pose »), puis il s'arrete et attend une commande.

@@ -3,22 +3,35 @@
 # et LeSaCa n'allume aucun bouton. Ces deux capteurs gardent la DERNIERE valeur connue (ils survivent aux
 # redemarrages) ; LeSaCa les affiche tant que le select est inconnu. On ne renvoie RIEN au robot : le select
 # « intervalle de lavage » reecrit toute la trame DP159 (eau, vidage, sechage).
+# MODIF ROCLE 23/12/2026 (point 10, soir) : historique de 7 jours lu : le robot n'envoie ces reglages qu'au depart
+# d'un nettoyage auto ; la memoire, nee vide a 10h42, n'avait rien recu. Au demarrage de Home Assistant, si elle est
+# vide, elle prend les dernieres valeurs connues (23/12 9h56 : 5 min et 100) ; le robot les remplace a son envoi.
 template:
   - trigger:
       - platform: state
         entity_id: select.technique_lefant_m3_max_mop_wash_interval
-        not_to: ["unknown", "unavailable"]
+        not_to: ["unknown", "unavailable", ""]
+      - platform: homeassistant
+        event: start
     sensor:
       - name: "Robot Isola - memoire retour a la station"
         unique_id: robot_isola_memoire_retour_station
-        state: "{{ trigger.to_state.state }}"
+        state: >
+          {% if trigger.platform == 'state' %}{{ trigger.to_state.state }}
+          {% elif this.state is defined and this.state not in ['unknown', 'unavailable', '', none] %}{{ this.state }}
+          {% else %}5 min{% endif %}
         icon: mdi:history
   - trigger:
       - platform: state
         entity_id: select.technique_lefant_m3_max_voice_volume
-        not_to: ["unknown", "unavailable"]
+        not_to: ["unknown", "unavailable", ""]
+      - platform: homeassistant
+        event: start
     sensor:
       - name: "Robot Isola - memoire volume de la voix"
         unique_id: robot_isola_memoire_volume_voix
-        state: "{{ trigger.to_state.state }}"
+        state: >
+          {% if trigger.platform == 'state' %}{{ trigger.to_state.state }}
+          {% elif this.state is defined and this.state not in ['unknown', 'unavailable', '', none] %}{{ this.state }}
+          {% else %}100{% endif %}
         icon: mdi:history

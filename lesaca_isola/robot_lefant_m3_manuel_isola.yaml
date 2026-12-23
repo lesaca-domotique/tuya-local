@@ -38,6 +38,12 @@ input_text:
     name: "Robot Isola - reglages avant le mode manuel"
     max: 255
     icon: mdi:content-save-outline
+  # AJOUT ROCLE 23/12/2026 (Verrous P12) : mouvement en cours de la spirale (forward, left, right, stop ou vide),
+  # pour que LeSaCa anime le robot du milieu comme le vrai
+  robot_isola_mouvement:
+    name: "Robot Isola - mouvement en cours"
+    max: 20
+    icon: mdi:axis-arrow
 
 input_number:
   # AJOUT ROCLE 22/12/2026 (Verrous 29) : duree d'un petit pas (appui bref sur une fleche)
@@ -46,18 +52,20 @@ input_number:
     min: 0.1
     max: 2
     step: 0.05
-    initial: 0.5
+    initial: 0.18
     unit_of_measurement: s
     mode: box
     icon: mdi:shoe-print
   # AJOUT ROCLE 22/12/2026 (Nettoyer autour, version LeSaCa) : duree d'un quart de tour (½ tour = 5 s mesure par
   # Michel) et longueur du 1er cote de la spirale
+  # MODIF ROCLE 23/12/2026 (Verrous P3, P5, N44) : le robot tourne ~4 fois plus vite que prevu (un tour en 5 petits pas
+  # de 0,5 s) : petit pas 0,18 s, quart de tour 0,6 s (2,5 s faisaient presque un tour a chaque coin)
   robot_isola_quart_de_tour_s:
     name: "Robot Isola - duree d'un quart de tour"
-    min: 1
+    min: 0.2
     max: 5
-    step: 0.1
-    initial: 2.5
+    step: 0.05
+    initial: 0.6
     unit_of_measurement: s
     mode: box
     icon: mdi:rotate-right
@@ -71,6 +79,15 @@ input_number:
     mode: box
     icon: mdi:square-rounded-outline
   # AJOUT ROCLE 22/12/2026 (Michel, 21h28, choix A) : la spirale complete est refaite plusieurs fois
+  # AJOUT ROCLE 23/12/2026 (Verrous P11, choix C) : nombre de tours de chaque spirale (2) ; spirales : 2
+  robot_isola_spirale_tours:
+    name: "Robot Isola - nombre de tours de la spirale"
+    min: 1
+    max: 4
+    step: 1
+    initial: 2
+    mode: box
+    icon: mdi:sync
   robot_isola_spirale_repetitions:
     name: "Robot Isola - nombre de spirales"
     min: 1
@@ -197,24 +214,38 @@ script:
                 {{ {'fan': state_attr('vacuum.lefant_m3_max', 'fan_speed') or 'medium',
                     'mop': states('switch.technique_lefant_m3_max_mopping'),
                     'eau': states('select.technique_lefant_m3_max_nettoyage')} | to_json }}
+      # MODIF ROCLE 23/12/2026 (Verrous P4, N45) : le robot refuse « lavage arrete » ET « aspiration coupee » ensemble
+      # (couper le lavage a remis l'aspiration, 22/12). Essai : lavage LAISSE en marche (mode serpillere seule),
+      # aspiration coupee, et debit d'eau a zero (select « off ») : il ne doit ni aspirer ni mouiller.
+      - service: switch.turn_on
+        target:
+          entity_id: switch.technique_lefant_m3_max_mopping
+      - delay: "00:00:02"
       - service: vacuum.set_fan_speed
         target:
           entity_id: vacuum.lefant_m3_max
         data:
           fan_speed: "off"
       - delay: "00:00:02"
-      - service: switch.turn_off
+      - service: select.select_option
         target:
-          entity_id: switch.technique_lefant_m3_max_mopping
+          entity_id: select.technique_lefant_m3_max_nettoyage
+        data:
+          option: "off"
 
   # AJOUT ROCLE 22/12/2026 (Verrous 31) : remet les reglages d'avant le mode manuel
   isola_robot_reglages_remettre:
     alias: "Isola robot - remettre aspiration et eau"
-    mode: single
+    mode: queued
+    # MODIF ROCLE 23/12/2026 (Verrous P7) : « texte » = l'input_text a relire (mode manuel par defaut, ou programme)
+    fields:
+      texte:
+        description: "input_text qui garde les reglages"
+        example: input_text.robot_isola_reglages_avant_programme
     sequence:
       - variables:
           r: >
-            {% set b = states('input_text.robot_isola_reglages_avant_manuel') %}
+            {% set b = states(texte | default('input_text.robot_isola_reglages_avant_manuel')) %}
             {% if b.startswith('{') %}{{ b | from_json }}{% else %}{{ {} }}{% endif %}
       - if:
           - condition: template
@@ -312,10 +343,11 @@ script:
 
   # AJOUT ROCLE 22/12/2026 : « Nettoyer autour », VERSION LESACA (sans le mode « spot » du robot).
   # Aspiration et eau remises, puis un CYCLE : spirale carree vers l'exterieur (avancer, quart de tour a droite,
-  # cotes de 1, 1, 2, 2, 3, 3, 4, 4 fois le 1er cote), demi-tour, puis la meme spirale a l'envers (quarts de
-  # tour a gauche) pour revenir vers le point de depart. MODIF ROCLE 22/12/2026 (Michel, 21h28, choix A) : ce
-  # cycle complet est refait input_number.robot_isola_spirale_repetitions fois (2 au depart). Puis arret sur
-  # place, aspiration et eau recoupees : il attend la commande suivante. S'arrete si le mode manuel se termine.
+  # cotes de 1, 1, 2, 2... fois le 1er cote), demi-tour, puis la meme spirale a l'envers (quarts de tour a gauche)
+  # pour revenir vers le point de depart. Cycle refait input_number.robot_isola_spirale_repetitions fois.
+  # MODIF ROCLE 23/12/2026 (Verrous P11, choix C) : nombre de tours = input_number.robot_isola_spirale_tours (2).
+  # AJOUT ROCLE 23/12/2026 (Verrous P12) : chaque geste est ecrit dans input_text.robot_isola_mouvement (LeSaCa anime).
+  # Puis arret sur place, aspiration et eau recoupees : il attend la commande suivante.
   isola_robot_nettoyage_autour_lesaca:
     alias: Isola robot - nettoyer autour (version LeSaCa, spirale)
     mode: single
@@ -327,44 +359,71 @@ script:
         sequence:
         - {condition: state, entity_id: input_boolean.robot_isola_manuel, state: 'on'}
         - repeat:
-            for_each: [1, 1, 2, 2, 3, 3, 4, 4]
+            for_each: '{% set n = namespace(l=[]) %}{% for i in range(1, (states(''input_number.robot_isola_spirale_tours'') | int(2)) + 1) %}{% set n.l = n.l + [i, i] %}{% endfor %}{{ n.l }}'
             sequence:
+            - service: input_text.set_value
+              target: {entity_id: input_text.robot_isola_mouvement}
+              data: {value: forward}
             - service: vacuum.send_command
               target: {entity_id: vacuum.lefant_m3_max}
               data: {command: forward}
             - delay: {milliseconds: '{{ (repeat.item * states(''input_number.robot_isola_spirale_cote_s'') | float(1.5) * 1000) | int }}'}
+            - service: input_text.set_value
+              target: {entity_id: input_text.robot_isola_mouvement}
+              data: {value: right}
             - service: vacuum.send_command
               target: {entity_id: vacuum.lefant_m3_max}
               data: {command: right}
             - &id001
-              delay: {milliseconds: '{{ (states(''input_number.robot_isola_quart_de_tour_s'') | float(2.5) * 1000) | int }}'}
+              delay: {milliseconds: '{{ (states(''input_number.robot_isola_quart_de_tour_s'') | float(0.6) * 1000) | int }}'}
+            - service: input_text.set_value
+              target: {entity_id: input_text.robot_isola_mouvement}
+              data: {value: stop}
             - service: vacuum.send_command
               target: {entity_id: vacuum.lefant_m3_max}
               data: {command: stop}
+        - service: input_text.set_value
+          target: {entity_id: input_text.robot_isola_mouvement}
+          data: {value: right}
         - service: vacuum.send_command
           target: {entity_id: vacuum.lefant_m3_max}
           data: {command: right}
         - *id001
+        - service: input_text.set_value
+          target: {entity_id: input_text.robot_isola_mouvement}
+          data: {value: stop}
         - service: vacuum.send_command
           target: {entity_id: vacuum.lefant_m3_max}
           data: {command: stop}
         - repeat:
-            for_each: [4, 4, 3, 3, 2, 2, 1, 1]
+            for_each: '{% set n = namespace(l=[]) %}{% for i in range(1, (states(''input_number.robot_isola_spirale_tours'') | int(2)) + 1) %}{% set n.l = n.l + [i, i] %}{% endfor %}{{ n.l | reverse | list }}'
             sequence:
+            - service: input_text.set_value
+              target: {entity_id: input_text.robot_isola_mouvement}
+              data: {value: forward}
             - service: vacuum.send_command
               target: {entity_id: vacuum.lefant_m3_max}
               data: {command: forward}
             - delay: {milliseconds: '{{ (repeat.item * states(''input_number.robot_isola_spirale_cote_s'') | float(1.5) * 1000) | int }}'}
+            - service: input_text.set_value
+              target: {entity_id: input_text.robot_isola_mouvement}
+              data: {value: left}
             - service: vacuum.send_command
               target: {entity_id: vacuum.lefant_m3_max}
               data: {command: left}
             - *id001
+            - service: input_text.set_value
+              target: {entity_id: input_text.robot_isola_mouvement}
+              data: {value: stop}
             - service: vacuum.send_command
               target: {entity_id: vacuum.lefant_m3_max}
               data: {command: stop}
     - service: vacuum.send_command
       target: {entity_id: vacuum.lefant_m3_max}
       data: {command: stop}
+    - service: input_text.set_value
+      target: {entity_id: input_text.robot_isola_mouvement}
+      data: {value: ''}
     - if:
       - {condition: state, entity_id: input_boolean.robot_isola_manuel, state: 'on'}
       then:

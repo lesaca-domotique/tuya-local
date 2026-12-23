@@ -1,0 +1,24 @@
+# AJOUT ROCLE 23/12/2026 (Verrous P1, N29/N43) : apres un redemarrage de Home Assistant, le robot ne redit pas
+# « Retour a la station » (intervalle de lavage) ni « Volume de la voix » : les selects restent « inconnu »
+# et LeSaCa n'allume aucun bouton. Ces deux capteurs gardent la DERNIERE valeur connue (ils survivent aux
+# redemarrages) ; LeSaCa les affiche tant que le select est inconnu. On ne renvoie RIEN au robot : le select
+# « intervalle de lavage » reecrit toute la trame DP159 (eau, vidage, sechage).
+template:
+  - trigger:
+      - platform: state
+        entity_id: select.technique_lefant_m3_max_mop_wash_interval
+        not_to: ["unknown", "unavailable"]
+    sensor:
+      - name: "Robot Isola - memoire retour a la station"
+        unique_id: robot_isola_memoire_retour_station
+        state: "{{ trigger.to_state.state }}"
+        icon: mdi:history
+  - trigger:
+      - platform: state
+        entity_id: select.technique_lefant_m3_max_voice_volume
+        not_to: ["unknown", "unavailable"]
+    sensor:
+      - name: "Robot Isola - memoire volume de la voix"
+        unique_id: robot_isola_memoire_volume_voix
+        state: "{{ trigger.to_state.state }}"
+        icon: mdi:history

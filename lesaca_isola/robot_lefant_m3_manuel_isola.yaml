@@ -35,15 +35,13 @@ input_select:
   # Petit pas en rotation : 3 manieres, a essayer (Verrous R1)
   robot_isola_petit_pas_methode:
     name: "Robot Isola - maniere de faire un petit pas"
+    # MODIF ROCLE 23/12/2026 (18h08, Michel : « les 3 manières ») : tourner, attendre, puis arreter par l'un des 3
+    # ordres d'arret du robot (stop DP12, pause DP2, switch_go DP1). « Sans attente » et « Freinage » retires.
     options:
-      - Normal
-      - Sans attente
-      - Freinage
-      # AJOUT ROCLE 23/12/2026 (18h07, essai demande par Michel) : arreter la rotation par un autre ordre que « stop »
+      - Arret par stop
       - Arret par pause
       - Arret par switch_go
-    # MODIF ROCLE 23/12/2026 (17h30, point 4) : « Normal » (tourne, attend, arrete), la seule manière prouvée
-    initial: Normal
+    initial: Arret par stop
     icon: mdi:tune-variant
 
 input_boolean:
@@ -92,15 +90,6 @@ input_number:
     unit_of_measurement: s
     mode: box
     icon: mdi:rotate-right
-  robot_isola_petit_pas_freinage_s:
-    name: "Robot Isola - duree du freinage d'un petit pas"
-    min: 0
-    max: 1
-    step: 0.01
-    # initial retire (23/12 17h30) : la valeur reglee depuis LeSaCa est gardee apres un redemarrage
-    unit_of_measurement: s
-    mode: box
-    icon: mdi:car-brake-hold
 
 script:
   # ---------------------------------------------------------------------------------------------------------
@@ -341,55 +330,7 @@ script:
           duree: >
             {{ ((states('input_number.robot_isola_petit_pas_rotation_s') if commande in ['left', 'right']
                  else states('input_number.robot_isola_petit_pas_s')) | float(0) * 1000) | int }}
-          frein: "{{ (states('input_number.robot_isola_petit_pas_freinage_s') | float(0.15) * 1000) | int }}"
       - choose:
-          # « Sans attente » : l'arret part sans attendre la reponse du robot au 1er ordre
-          - conditions:
-              - condition: state
-                entity_id: input_select.robot_isola_petit_pas_methode
-                state: Sans attente
-            sequence:
-              - parallel:
-                  - service: vacuum.send_command
-                    target:
-                      entity_id: vacuum.lefant_m3_max
-                    data:
-                      command: "{{ commande }}"
-                  - sequence:
-                      - delay:
-                          milliseconds: "{{ duree }}"
-                      - service: vacuum.send_command
-                        target:
-                          entity_id: vacuum.lefant_m3_max
-                        data:
-                          command: stop
-          # « Freinage » (rotation seulement) : un court instant dans l'autre sens, puis arret
-          - conditions:
-              - condition: state
-                entity_id: input_select.robot_isola_petit_pas_methode
-                state: Freinage
-              - condition: template
-                value_template: "{{ commande in ['left', 'right'] }}"
-            sequence:
-              - service: vacuum.send_command
-                target:
-                  entity_id: vacuum.lefant_m3_max
-                data:
-                  command: "{{ commande }}"
-              - delay:
-                  milliseconds: "{{ duree }}"
-              - service: vacuum.send_command
-                target:
-                  entity_id: vacuum.lefant_m3_max
-                data:
-                  command: "{{ 'right' if commande == 'left' else 'left' }}"
-              - delay:
-                  milliseconds: "{{ frein }}"
-              - service: vacuum.send_command
-                target:
-                  entity_id: vacuum.lefant_m3_max
-                data:
-                  command: stop
           # AJOUT ROCLE 23/12/2026 (18h07, essai) : arret par « pause » (DP2) au lieu de « stop »
           - conditions:
               - condition: state

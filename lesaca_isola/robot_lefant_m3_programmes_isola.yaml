@@ -107,9 +107,13 @@ automation:
                         entity_id: input_text.robot_isola_reglages_avant_programme
                       data:
                         value: >
-                          {{ {'fan': state_attr('vacuum.lefant_m3_max', 'fan_speed') or 'medium',
-                              'mop': states('switch.technique_lefant_m3_max_mopping'),
-                              'eau': states('select.technique_lefant_m3_max_nettoyage')} | to_json }}
+                          {# MODIF ROCLE 23/12/2026 (Verrous 6) : jamais de valeur « unknown » gardee #}
+                          {% set fan = state_attr('vacuum.lefant_m3_max', 'fan_speed') %}
+                          {% set mop = states('switch.technique_lefant_m3_max_mopping') %}
+                          {% set eau = states('select.technique_lefant_m3_max_nettoyage') %}
+                          {{ {'fan': fan if fan not in [none] else 'medium',
+                              'mop': mop if mop in ['on', 'off'] else 'on',
+                              'eau': eau if eau in ['low', 'medium', 'high'] else 'medium'} | to_json }}
                     - service: input_boolean.turn_on
                       target:
                         entity_id: input_boolean.robot_isola_programme_en_cours

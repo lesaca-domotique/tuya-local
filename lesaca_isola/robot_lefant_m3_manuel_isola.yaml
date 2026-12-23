@@ -247,9 +247,12 @@ script:
               entity_id: input_text.robot_isola_reglages_avant_manuel
             data:
               value: >
-                {{ {'fan': state_attr('vacuum.lefant_m3_max', 'fan_speed') or 'medium',
-                    'mop': states('switch.technique_lefant_m3_max_mopping'),
-                    'eau': states('select.technique_lefant_m3_max_nettoyage')} | to_json }}
+                {% set fan = state_attr('vacuum.lefant_m3_max', 'fan_speed') %}
+                {% set mop = states('switch.technique_lefant_m3_max_mopping') %}
+                {% set eau = states('select.technique_lefant_m3_max_nettoyage') %}
+                {{ {'fan': fan if fan not in [none, 'off'] else 'medium',
+                    'mop': mop if mop in ['on', 'off'] else 'on',
+                    'eau': eau if eau in ['low', 'medium', 'high'] else 'medium'} | to_json }}
       # MODIF ROCLE 23/12/2026 (Verrous P4, N45) : le robot refuse « lavage arrete » ET « aspiration coupee » ensemble
       # (couper le lavage a remis l'aspiration, 22/12). Essai : lavage LAISSE en marche (mode serpillere seule),
       # aspiration coupee, et debit d'eau a zero (select « off ») : il ne doit ni aspirer ni mouiller.
@@ -263,11 +266,13 @@ script:
         data:
           fan_speed: "off"
       - delay: "00:00:02"
+      # MODIF ROCLE 23/12/2026 (historique 11h15) : « off » n'est pas accepte (le select est reste « high ») :
+      # debit d'eau au plus faible.
       - service: select.select_option
         target:
           entity_id: select.technique_lefant_m3_max_nettoyage
         data:
-          option: "off"
+          option: low
 
   # AJOUT ROCLE 22/12/2026 (Verrous 31) : remet les reglages d'avant le mode manuel
   isola_robot_reglages_remettre:
@@ -293,6 +298,10 @@ script:
             data:
               fan_speed: "{{ r.get('fan') }}"
           - delay: "00:00:02"
+          # MODIF ROCLE 23/12/2026 (Verrous 6) : le 23/12 a 11h13, « mop » garde valait « unknown » (lu juste apres un
+          # redemarrage) et le lavage a ete ARRETE : on ne touche plus au lavage si la valeur gardee n'est pas on/off.
+          - condition: template
+            value_template: "{{ r.get('mop') in ['on', 'off'] }}"
           - service: "switch.turn_{{ 'on' if r.get('mop') == 'on' else 'off' }}"
             target:
               entity_id: switch.technique_lefant_m3_max_mopping
@@ -526,6 +535,33 @@ automation:
       - service: input_boolean.turn_on
         target:
           entity_id: input_boolean.robot_isola_dernier_manuel
+      - service: input_boolean.turn_off
+        target:
+          entity_id:
+            - input_boolean.robot_isola_manuel
+            - input_boolean.robot_isola_manuel_pret
+
+  # AJOUT ROCLE 23/12/2026 (Verrous 6) : un mode manuel laisse ouvert (robot jamais revenu a la station) gardait
+  # l'aspiration coupee : un nettoyage auto ou programme serait parti sans aspirer. Au depart auto, on remet les
+  # reglages habituels et on ferme le mode manuel.
+  - id: isola_robot_manuel_ferme_au_depart_auto
+    alias: "Isola robot - depart auto : fin du mode manuel reste ouvert"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: script.isola_robot_lavage_avec_rideaux
+        to: "on"
+    condition:
+      - condition: state
+        entity_id: input_boolean.robot_isola_manuel
+        state: "on"
+    action:
+      - service: script.isola_robot_reglages_remettre
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.robot_isola_reglages_avant_manuel
+        data:
+          value: "-"
       - service: input_boolean.turn_off
         target:
           entity_id:

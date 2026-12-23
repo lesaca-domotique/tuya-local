@@ -78,14 +78,14 @@ input_number:
     unit_of_measurement: s
     mode: box
     icon: mdi:shoe-print
-  # MODIF ROCLE 23/12/2026 (17h45, Michel : « on met 0,03 ») : 0,03 s = le plus petit pas mesure (7 appuis par tour) ;
-  # minimum 0,03 : jamais plus bas (a 0 s, seul « arrete » part et il ne tourne plus)
+  # MODIF ROCLE 23/12/2026 (17h49, Michel : « mets 0,01 ») : attente de 0,01 s entre « tourne » et « arrete »
+  # (manière Normal : les deux ordres partent l'un apres l'autre ; le Wi-Fi et le robot font le reste)
   robot_isola_petit_pas_rotation_s:
     name: "Robot Isola - duree d'un petit pas en rotation"
-    min: 0.03
+    min: 0
     max: 2
     step: 0.01
-    # initial retire (23/12 17h30) : la valeur reglee depuis LeSaCa est gardee apres un redemarrage
+    initial: 0.01
     unit_of_measurement: s
     mode: box
     icon: mdi:rotate-right

@@ -101,6 +101,11 @@ automation:
                       value_template: >
                         {{ states('vacuum.lefant_m3_max') in ['docked', 'idle'] }}
                   then:
+                    # AJOUT ROCLE 23/12/2026 (refonte du mode manuel) : un mode manuel encore ouvert est d'abord ferme
+                    # par sa porte de sortie (reglages habituels remis), AVANT de garder et poser ceux du programme
+                    - service: script.isola_robot_manuel_fin
+                      data:
+                        raison: auto
                     # AJOUT ROCLE 23/12/2026 (Verrous P7) : garde les reglages de la fenetre Robot, remis a la fin
                     - service: input_text.set_value
                       target:

@@ -13,7 +13,7 @@
 #   lavage     : true = aspirer et laver ; false = aspirer seulement
 #   aspiration : low, medium, high ou turbo (fan_speed_list du robot)
 #   eau        : Bas, Moyen ou Haut, traduits en low / medium / high pour select.technique_lefant_m3_max_nettoyage
-# Interrupteur general : input_boolean.robot_isola_programmes_actifs (eteint = aucun programme ne part).
+# Interrupteur general : input_boolean.robot_isola_programmes_actifs, plus utilise depuis le 24/12 (N55).
 # MODIF ROCLE 23/12/2026 (Verrous P7) : le programme part avec SES reglages ; a la fin, ceux de la fenetre Robot reviennent.
 # MODIF ROCLE 22/12/2026 (Verrous point 9) : deux programmes qui se chevauchent : le premier lance garde la main,
 # l'autre ne part pas (notification bleue). Si un programme ne peut pas partir (robot hors ligne ou deja en route), notification LeSaCa
@@ -70,10 +70,7 @@ automation:
       - platform: time_pattern
         minutes: "/1"
         seconds: 5
-    condition:
-      - condition: state
-        entity_id: input_boolean.robot_isola_programmes_actifs
-        state: "on"
+    # MODIF ROCLE 24/12/2026 (N55) : plus d'interrupteur general dans LeSaCa ; seule la case de chaque programme compte
     action:
       - repeat:
           for_each: [1, 2, 3, 4, 5, 6, 7]

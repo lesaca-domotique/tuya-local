@@ -16,8 +16,9 @@
 # 4. Pendant la telecommande : aspiration coupee, lavage en marche, eau au plus faible (minimum accepte).
 # 5. Petit pas : tourne (ou avance), attente reglee, stop. Seule maniere qui marche (essais du 23/12).
 # 6. « Nettoyer autour » : mode zone (pose) PUIS ordre de marche ; « Lancement autour » tant que le robot n'a pas
-#    demarre ; s'il part en nettoyage complet, il est arrete et une alerte le dit ; s'il ne demarre pas en 30 s,
-#    alerte orange et retour a la telecommande.
+#    nettoie vraiment (il cherche d'abord sa position) ; s'il ne demarre pas en 4 min, alerte orange et retour a la
+#    telecommande. Terminer ramene toujours le robot a la station (pause puis retour, 3 essais).
+# 7. En mode manuel, l'eau et l'aspiration se changent (script.isola_robot_reglage_manuel).
 #
 # Bon a savoir (mesures) : le robot refuse les fleches sur sa station ; au depart il lave d'abord sa serpillere
 # (wash_mop puis « charging » quelques secondes) ; « location found » = fin de « relocating » ; un petit pas en
@@ -268,6 +269,56 @@ script:
         data:
           option: low
 
+  # AJOUT ROCLE 24/12/2026 (N56) : en mode manuel, Michel change l'eau et l'aspiration depuis LeSaCa. Le choix est
+  # garde dans robot_isola_reglages_avant_manuel : c'est avec lui que « Nettoyer autour » nettoie, et il reste
+  # apres Terminer. Pendant un « Nettoyer autour », il est aussi envoye au robot tout de suite. Pendant la
+  # telecommande, le robot reste au minimum (aspiration coupee).
+  #   fan : off, low, medium, high, turbo   |   eau : off (lavage coupe), low, medium, high
+  isola_robot_reglage_manuel:
+    alias: "Isola robot - changer l'eau ou l'aspiration en mode manuel"
+    mode: queued
+    fields:
+      fan:
+        description: "off, low, medium, high ou turbo"
+        example: medium
+      eau:
+        description: "off, low, medium ou high"
+        example: low
+    sequence:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: input_select.robot_isola_etat_manuel
+            state: Arrete
+      - variables:
+          b: "{{ states('input_text.robot_isola_reglages_avant_manuel') }}"
+          r: "{{ b | from_json if b.startswith('{') else {} }}"
+          f: "{{ fan | default('') if fan | default('') in ['off', 'low', 'medium', 'high', 'turbo'] else '' }}"
+          e: "{{ eau | default('') if eau | default('') in ['off', 'low', 'medium', 'high'] else '' }}"
+          n: >
+            {% set n = dict(r) %}
+            {% if f %}{% set n = dict(n, fan=f) %}{% endif %}
+            {% if e == 'off' %}{% set n = dict(n, mop='off') %}
+            {% elif e %}{% set n = dict(n, mop='on', eau=e) %}{% endif %}
+            {{ n }}
+      - condition: template
+        value_template: "{{ f != '' or e != '' }}"
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.robot_isola_reglages_avant_manuel
+        data:
+          value: "{{ n | to_json }}"
+      - if:
+          - condition: state
+            entity_id: input_select.robot_isola_etat_manuel
+            state:
+              - Lancement autour
+              - Nettoyage autour
+        then:
+          - service: script.isola_robot_reglages_remettre
+            data:
+              texte: input_text.robot_isola_reglages_avant_manuel
+
   # Remet les reglages gardes dans « texte » (mode manuel, ou programme). Ne touche a rien qui ne soit pas valide.
   isola_robot_reglages_remettre:
     alias: "Isola robot - remettre aspiration et eau"
@@ -382,41 +433,40 @@ script:
       - service: button.press
         target:
           entity_id: button.technique_lefant_m3_max_start
-      - wait_template: "{{ is_state('vacuum.lefant_m3_max', 'cleaning') }}"
-        timeout: "00:00:30"
+      # MODIF ROCLE 24/12/2026 (N57) : le robot cherche d'abord sa position (« relocating », il tourne sur lui-meme)
+      # avant tout nettoyage, spot compris. L'ancienne « securite » prenait ce moment pour un nettoyage complet et
+      # l'arretait : retiree. On attend qu'il nettoie vraiment (4 min au plus), puis qu'il ait fini (30 min au plus).
+      - wait_template: >
+          {{ is_state('vacuum.lefant_m3_max', 'cleaning')
+             and states('sensor.technique_lefant_m3_max_robot_status') not in ['relocating', 'standby', 'sleep'] }}
+        timeout: "00:04:00"
         continue_on_timeout: true
-      - delay: "00:00:05"
-      - variables:
-          resultat: >
-            {% if not is_state('input_select.robot_isola_etat_manuel', 'Lancement autour') %}fini
-            {% elif states('sensor.technique_lefant_m3_max_robot_status') in ['smart', 'relocating'] %}complet
-            {% elif is_state('vacuum.lefant_m3_max', 'cleaning') %}zone
-            {% else %}refus{% endif %}
       # Termine entre-temps (Terminer) : on s'arrete la
-      - condition: template
-        value_template: "{{ resultat | trim != 'fini' }}"
+      - condition: state
+        entity_id: input_select.robot_isola_etat_manuel
+        state: Lancement autour
       - if:
           - condition: template
-            value_template: "{{ resultat | trim == 'zone' }}"
+            value_template: "{{ wait.completed }}"
         then:
           - service: input_select.select_option
             target:
               entity_id: input_select.robot_isola_etat_manuel
             data:
               option: Nettoyage autour
-          - wait_template: "{{ not is_state('vacuum.lefant_m3_max', 'cleaning') }}"
-            timeout: "00:15:00"
+          - delay: "00:00:10"
+          - wait_template: >
+              {{ not is_state('vacuum.lefant_m3_max', 'cleaning')
+                 and states('sensor.technique_lefant_m3_max_robot_status') != 'relocating' }}
+            timeout: "00:30:00"
             continue_on_timeout: true
         else:
           - service: persistent_notification.create
             data:
               notification_id: lesaca_attention_vacuum-lefant-m3-max
               title: "Robot Isola"
-              message: >
-                {{ "Le robot est parti en nettoyage complet au lieu de nettoyer autour de lui : arrêté. Il reste en mode manuel."
-                   if resultat | trim == 'complet'
-                   else "Le robot n'a pas lancé son nettoyage de zone. Il reste en mode manuel." }}
-      # Fini, refuse ou parti en complet : retour a la telecommande, si le mode manuel n'a pas ete termine
+              message: "Le robot n'a pas lancé son nettoyage autour de lui. Il reste en mode manuel."
+      # Fini ou refuse : retour a la telecommande, si le mode manuel n'a pas ete termine
       - condition: state
         entity_id: input_select.robot_isola_etat_manuel
         state:
@@ -483,6 +533,41 @@ automation:
           - service: script.isola_robot_manuel_fin
             data:
               raison: retour
+          - stop: "Deja sur la station"
+      # MODIF ROCLE 24/12/2026 (N58, N59) : le robot sortait du mode telecommande, y rentrait et ne bougeait pas ;
+      # la 2e fois il rentrait. Terminer ramene le robot a la station, point final : s'il n'est pas en route au
+      # bout de 15 s, pause (sortie du mode telecommande) puis retour a la station, 3 fois au plus.
+      - repeat:
+          sequence:
+            - wait_template: "{{ states('vacuum.lefant_m3_max') in ['returning', 'docked'] }}"
+              timeout: "00:00:15"
+              continue_on_timeout: true
+            - if:
+                - condition: template
+                  value_template: "{{ not wait.completed }}"
+              then:
+                - service: vacuum.pause
+                  target:
+                    entity_id: vacuum.lefant_m3_max
+                - delay: "00:00:02"
+                - service: vacuum.return_to_base
+                  target:
+                    entity_id: vacuum.lefant_m3_max
+          until:
+            - condition: template
+              value_template: >
+                {{ states('vacuum.lefant_m3_max') in ['returning', 'docked']
+                   or repeat.index >= 4
+                   or is_state('input_select.robot_isola_etat_manuel', 'Arrete') }}
+      - if:
+          - condition: template
+            value_template: "{{ states('vacuum.lefant_m3_max') not in ['returning', 'docked'] }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_attention_vacuum-lefant-m3-max
+              title: "Robot Isola"
+              message: "Le robot ne rentre pas à sa station. Rappuie sur Terminer."
 
   # Fin : robot sur sa station APRES un Terminer (et seulement dans ce cas)
   - id: isola_robot_manuel_fin

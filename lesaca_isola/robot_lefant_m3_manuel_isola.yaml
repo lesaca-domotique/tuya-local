@@ -87,6 +87,7 @@ input_number:
     icon: mdi:rotate-right
 
   # AJOUT ROCLE 25/12/2026 (N71) : retour de la spirale LeSaCa du 22/12 (celle qui nettoyait autour)
+  # MODIF ROCLE 25/12/2026 (N73) : 1 spirale au lieu de 2 (plus de 5 min), environ 2 min
   robot_isola_quart_de_tour_s:
     name: "Robot Isola - duree d'un quart de tour"
     min: 0.5
@@ -110,7 +111,7 @@ input_number:
     min: 1
     max: 5
     step: 1
-    initial: 2
+    initial: 1
     mode: box
     icon: mdi:repeat
 
@@ -402,6 +403,10 @@ script:
       - condition: state
         entity_id: input_select.robot_isola_etat_manuel
         state: Telecommande
+      # AJOUT ROCLE 25/12/2026 (N74) : plus aucun mouvement apres Terminer
+      - condition: state
+        entity_id: input_boolean.robot_isola_manuel_fin_demandee
+        state: "off"
       - variables:
           duree: >
             {{ ((states('input_number.robot_isola_petit_pas_rotation_s') if commande in ['left', 'right']
@@ -465,7 +470,7 @@ script:
           cote_ms: "{{ (states('input_number.robot_isola_spirale_cote_s') | float(1.5) * 1000) | int }}"
           quart_ms: "{{ (states('input_number.robot_isola_quart_de_tour_s') | float(2.5) * 1000) | int }}"
       - repeat:
-          count: "{{ states('input_number.robot_isola_spirale_repetitions') | int(2) }}"
+          count: "{{ states('input_number.robot_isola_spirale_repetitions') | int(1) }}"
           sequence:
             - repeat:
                 for_each: [["right", 1], ["right", 1], ["right", 2], ["right", 2], ["right", 3], ["right", 3], ["right", 4], ["right", 4],
@@ -475,6 +480,9 @@ script:
                   - condition: state
                     entity_id: input_select.robot_isola_etat_manuel
                     state: Nettoyage autour
+                  - condition: state
+                    entity_id: input_boolean.robot_isola_manuel_fin_demandee
+                    state: "off"
                   - if:
                       - condition: template
                         value_template: "{{ repeat.item[1] > 0 }}"
@@ -506,6 +514,9 @@ script:
                       command: stop
                   - delay: "00:00:01"
       # Fin : il s'arrete sur place, reglages au minimum, retour a la telecommande (si pas termine entre-temps)
+      - condition: state
+        entity_id: input_boolean.robot_isola_manuel_fin_demandee
+        state: "off"
       - service: vacuum.send_command
         target:
           entity_id: vacuum.lefant_m3_max
@@ -554,9 +565,18 @@ automation:
             entity_id: input_select.robot_isola_etat_manuel
             state: Arrete
     action:
+      # MODIF ROCLE 25/12/2026 (N74) : AVANT tout, plus aucun ordre de mouvement : la spirale, le petit pas et le
+      # depart sont arretes (la spirale continuait et remettait le robot en telecommande pendant son retour).
       - service: input_boolean.turn_on
         target:
           entity_id: input_boolean.robot_isola_manuel_fin_demandee
+      - service: script.turn_off
+        target:
+          entity_id:
+            - script.isola_robot_nettoyage_autour_lesaca
+            - script.isola_robot_nettoyage_zone
+            - script.isola_robot_petit_pas
+            - script.isola_robot_manuel_avec_rideaux
       - if:
           - condition: state
             entity_id: vacuum.lefant_m3_max

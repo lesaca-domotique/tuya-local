@@ -15,9 +15,9 @@
 #    (script.isola_robot_manuel_fin) et le temps d'un « Nettoyer autour ».
 # 4. Pendant la telecommande : aspiration coupee, lavage en marche, eau au plus faible (minimum accepte).
 # 5. Petit pas : tourne (ou avance), attente reglee, stop. Seule maniere qui marche (essais du 23/12).
-# 6. « Nettoyer autour » : mode zone (pose) PUIS ordre de marche ; « Lancement autour » tant que le robot n'a pas
-#    nettoie vraiment (il cherche d'abord sa position) ; s'il ne demarre pas en 4 min, alerte orange et retour a la
-#    telecommande. Terminer ramene toujours le robot a la station (pause puis retour, 3 essais).
+# 6. « Nettoyer autour » (25/12, N71) : spirale LeSaCa par les fleches, chaque mouvement termine par stop ;
+#    le robot reste en telecommande ; a la fin, minimum et retour a la telecommande. Robot rentre seul a la
+#    station (hors depart) = fin du mode manuel (N72). Terminer ramene toujours le robot a la station.
 # 7. En mode manuel, l'eau et l'aspiration se changent (script.isola_robot_reglage_manuel).
 #
 # Bon a savoir (mesures) : le robot refuse les fleches sur sa station ; au depart il lave d'abord sa serpillere
@@ -85,6 +85,34 @@ input_number:
     unit_of_measurement: s
     mode: box
     icon: mdi:rotate-right
+
+  # AJOUT ROCLE 25/12/2026 (N71) : retour de la spirale LeSaCa du 22/12 (celle qui nettoyait autour)
+  robot_isola_quart_de_tour_s:
+    name: "Robot Isola - duree d'un quart de tour"
+    min: 0.5
+    max: 5
+    step: 0.1
+    initial: 2.5
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:rotate-right
+  robot_isola_spirale_cote_s:
+    name: "Robot Isola - 1er cote de la spirale"
+    min: 0.5
+    max: 5
+    step: 0.1
+    initial: 1.5
+    unit_of_measurement: s
+    mode: box
+    icon: mdi:square-rounded-outline
+  robot_isola_spirale_repetitions:
+    name: "Robot Isola - nombre de spirales"
+    min: 1
+    max: 5
+    step: 1
+    initial: 2
+    mode: box
+    icon: mdi:repeat
 
 script:
   # ---------------------------------------------------------------------------------------------------------
@@ -402,86 +430,90 @@ script:
     sequence:
       - service: script.isola_robot_nettoyage_autour_lesaca
 
+  # MODIF ROCLE 25/12/2026 (N71) : le mode « spot » du robot (pose + marche) lancait son propre nettoyage puis
+  # rentrait a la station : abandonne. Retour de la spirale LeSaCa du 22/12 (elle nettoyait autour, mais derivait).
+  # Correction du 23/12 : chaque mouvement se termine par « stop » (un ordre suivant ne s'arrete pas tout seul).
+  # Le robot reste en telecommande du debut a la fin : il ne quitte pas le mode manuel.
+  # Spirale carree vers l'exterieur (cotes 1, 1, 2, 2, 3, 3, 4, 4 fois le 1er cote, quarts de tour a droite),
+  # demi-tour, la meme a l'envers (quarts de tour a gauche) ; refaite robot_isola_spirale_repetitions fois.
   isola_robot_nettoyage_autour_lesaca:
-    alias: "Isola robot - nettoyer autour (nettoyage de zone du robot)"
+    alias: "Isola robot - nettoyer autour (spirale LeSaCa)"
     mode: single
     sequence:
       - condition: state
         entity_id: input_select.robot_isola_etat_manuel
         state: Telecommande
-      # « Lancement autour » tant que le robot n'a pas vraiment demarre (point 6)
       - service: input_select.select_option
         target:
           entity_id: input_select.robot_isola_etat_manuel
         data:
           option: Lancement autour
-      # Reglages habituels le temps du nettoyage ; pas de retour a la station a la fin
+      # Tes reglages (eau, aspiration) le temps du nettoyage
       - service: script.isola_robot_reglages_remettre
         data:
           texte: input_text.robot_isola_reglages_avant_manuel
-      - service: switch.turn_off
-        target:
-          entity_id: switch.technique_lefant_m3_max_return_after_spot
-      - delay: "00:00:01"
-      # Mode zone (pose) PUIS ordre de marche (point 7 ; le mode seul n'a rien declenche le 23/12)
-      - service: select.select_option
-        target:
-          entity_id: select.technique_lefant_m3_max_clean_mode
-        data:
-          option: Spot
       - delay: "00:00:02"
-      - service: button.press
-        target:
-          entity_id: button.technique_lefant_m3_max_start
-      # MODIF ROCLE 24/12/2026 (N57) : le robot cherche d'abord sa position (« relocating », il tourne sur lui-meme)
-      # avant tout nettoyage, spot compris. L'ancienne « securite » prenait ce moment pour un nettoyage complet et
-      # l'arretait : retiree. On attend qu'il nettoie vraiment (4 min au plus), puis qu'il ait fini (30 min au plus).
-      - wait_template: >
-          {{ is_state('vacuum.lefant_m3_max', 'cleaning')
-             and states('sensor.technique_lefant_m3_max_robot_status') not in ['relocating', 'standby', 'sleep'] }}
-        timeout: "00:04:00"
-        continue_on_timeout: true
-      # Termine entre-temps (Terminer) : on s'arrete la
       - condition: state
         entity_id: input_select.robot_isola_etat_manuel
         state: Lancement autour
-      - if:
-          - condition: template
-            value_template: "{{ wait.completed }}"
-        then:
-          - service: input_select.select_option
-            target:
-              entity_id: input_select.robot_isola_etat_manuel
-            data:
-              option: Nettoyage autour
-          - delay: "00:00:10"
-          - wait_template: >
-              {{ not is_state('vacuum.lefant_m3_max', 'cleaning')
-                 and states('sensor.technique_lefant_m3_max_robot_status') != 'relocating' }}
-            timeout: "00:30:00"
-            continue_on_timeout: true
-        else:
-          - service: persistent_notification.create
-            data:
-              notification_id: lesaca_attention_vacuum-lefant-m3-max
-              title: "Robot Isola"
-              message: "Le robot n'a pas lancé son nettoyage autour de lui. Il reste en mode manuel."
-      # Fini ou refuse : retour a la telecommande, si le mode manuel n'a pas ete termine
-      - condition: state
-        entity_id: input_select.robot_isola_etat_manuel
-        state:
-          - Lancement autour
-          - Nettoyage autour
-      - service: vacuum.send_command
+      - service: input_select.select_option
         target:
-          entity_id: vacuum.lefant_m3_max
+          entity_id: input_select.robot_isola_etat_manuel
         data:
-          command: left
+          option: Nettoyage autour
+      - variables:
+          cote_ms: "{{ (states('input_number.robot_isola_spirale_cote_s') | float(1.5) * 1000) | int }}"
+          quart_ms: "{{ (states('input_number.robot_isola_quart_de_tour_s') | float(2.5) * 1000) | int }}"
+      - repeat:
+          count: "{{ states('input_number.robot_isola_spirale_repetitions') | int(2) }}"
+          sequence:
+            - repeat:
+                for_each: [["right", 1], ["right", 1], ["right", 2], ["right", 2], ["right", 3], ["right", 3], ["right", 4], ["right", 4],
+                           ["right", 0], ["right", 0],
+                           ["left", 4], ["left", 4], ["left", 3], ["left", 3], ["left", 2], ["left", 2], ["left", 1], ["left", 1]]
+                sequence:
+                  - condition: state
+                    entity_id: input_select.robot_isola_etat_manuel
+                    state: Nettoyage autour
+                  - if:
+                      - condition: template
+                        value_template: "{{ repeat.item[1] > 0 }}"
+                    then:
+                      - service: vacuum.send_command
+                        target:
+                          entity_id: vacuum.lefant_m3_max
+                        data:
+                          command: forward
+                      - delay:
+                          milliseconds: "{{ repeat.item[1] * cote_ms }}"
+                      - service: vacuum.send_command
+                        target:
+                          entity_id: vacuum.lefant_m3_max
+                        data:
+                          command: stop
+                      - delay: "00:00:01"
+                  - service: vacuum.send_command
+                    target:
+                      entity_id: vacuum.lefant_m3_max
+                    data:
+                      command: "{{ repeat.item[0] }}"
+                  - delay:
+                      milliseconds: "{{ quart_ms }}"
+                  - service: vacuum.send_command
+                    target:
+                      entity_id: vacuum.lefant_m3_max
+                    data:
+                      command: stop
+                  - delay: "00:00:01"
+      # Fin : il s'arrete sur place, reglages au minimum, retour a la telecommande (si pas termine entre-temps)
       - service: vacuum.send_command
         target:
           entity_id: vacuum.lefant_m3_max
         data:
           command: stop
+      - condition: state
+        entity_id: input_select.robot_isola_etat_manuel
+        state: Nettoyage autour
       - service: script.isola_robot_reglages_minimum
       - service: input_select.select_option
         target:
@@ -586,6 +618,28 @@ automation:
           - condition: state
             entity_id: input_select.robot_isola_etat_manuel
             state: Arrete
+    action:
+      - service: script.isola_robot_manuel_fin
+        data:
+          raison: retour
+
+  # AJOUT ROCLE 25/12/2026 (N72) : le robot rentre seul a sa station pendant le mode manuel (hors depart) :
+  # le mode manuel se termine, comme avec Terminer.
+  - id: isola_robot_manuel_fin_rentre_seul
+    alias: "Isola robot - fin du mode manuel, robot rentre seul a la station"
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: vacuum.lefant_m3_max
+        to: docked
+        for: "00:01:00"
+    condition:
+      - condition: state
+        entity_id: input_select.robot_isola_etat_manuel
+        state:
+          - Telecommande
+          - Lancement autour
+          - Nettoyage autour
     action:
       - service: script.isola_robot_manuel_fin
         data:

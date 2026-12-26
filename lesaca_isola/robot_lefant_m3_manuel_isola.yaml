@@ -248,6 +248,17 @@ script:
           entity_id:
             - script.isola_robot_manuel_avec_rideaux
             - script.isola_robot_nettoyage_autour_lesaca
+      # AJOUT ROCLE 26/12/2026 (Michel, 02h44) : rentre a la station, le robot fait son entretien normal (lavage de
+      # la serpillere, sechage) puis se met en veille. On ne lui envoie rien pendant le lavage : les reglages sont
+      # remis apres (10 min au plus).
+      - if:
+          - condition: template
+            value_template: "{{ raison | default('') == 'retour' }}"
+        then:
+          - delay: "00:00:20"
+          - wait_template: "{{ states('sensor.technique_lefant_m3_max_robot_status') not in ['wash_mop', 'goto_wash'] }}"
+            timeout: "00:10:00"
+            continue_on_timeout: true
       - service: script.isola_robot_reglages_remettre
         data:
           texte: input_text.robot_isola_reglages_avant_manuel
@@ -589,10 +600,12 @@ automation:
       # MODIF ROCLE 24/12/2026 (N58, N59) : le robot sortait du mode telecommande, y rentrait et ne bougeait pas ;
       # la 2e fois il rentrait. Terminer ramene le robot a la station, point final : s'il n'est pas en route au
       # bout de 15 s, pause (sortie du mode telecommande) puis retour a la station, 3 fois au plus.
+      # MODIF ROCLE 26/12/2026 (Michel, 02h44) : « un retour qui marche » : on laisse 5 s au retour lance par LeSaCa
+      # (puis 10 s aux essais suivants) ; sinon pause (sortie du mode telecommande) et retour, 3 fois au plus.
       - repeat:
           sequence:
             - wait_template: "{{ states('vacuum.lefant_m3_max') in ['returning', 'docked'] }}"
-              timeout: "00:00:15"
+              timeout: "{{ '00:00:05' if repeat.first else '00:00:10' }}"
               continue_on_timeout: true
             - if:
                 - condition: template

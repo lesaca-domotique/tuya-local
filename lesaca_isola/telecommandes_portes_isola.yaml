@@ -1,0 +1,34 @@
+# AJOUT ROCLE 28/12/2026 (Verrous) : telecommandes de porte 433 MHz (Nice Flor-S) -> recepteur RX-MULTI
+# -> contacts lus par une carte ESP32 (programme tenu par « Appareils ») -> serrure.
+# Boutons (Michel, 28/12) : gauche = appartement, droite = Skis room ; en haut = ouvrir, en bas = fermer.
+# - Appui court ou long : une seule action, a la fermeture du contact.
+# - Seulement un vrai passage « off » -> « on » : un redemarrage de la carte ou de Home Assistant
+#   (unavailable / unknown) ne peut pas ouvrir la porte.
+# - mode single : un nouvel appui pendant que la serrure tourne est ignore.
+# Essai sur la carte du rideau sous le lit clos ; a remplacer par les entites de la carte du vestiaire.
+automation:
+  - id: isola_telecommande_porte_appartement
+    alias: "Isola telecommande - porte de l'appartement"
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.entree_rideau_lit_clos_telecommande_ouvrir_appartement
+        from: "off"
+        to: "on"
+        id: ouvrir
+      - platform: state
+        entity_id: binary_sensor.entree_rideau_lit_clos_telecommande_fermer_appartement
+        from: "off"
+        to: "on"
+        id: fermer
+    action:
+      - service: "lock.{{ 'unlock' if trigger.id == 'ouvrir' else 'lock' }}"
+        target:
+          entity_id: lock.raykube_a1_ultra_530fda_lock_control
+      - delay: "00:00:02"
+      - wait_template: >
+          {{ is_state('lock.raykube_a1_ultra_530fda_lock_control',
+             'unlocked' if trigger.id == 'ouvrir' else 'locked') }}
+        timeout: "00:00:45"
+        continue_on_timeout: true

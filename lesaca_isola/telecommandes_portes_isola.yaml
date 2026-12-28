@@ -30,5 +30,7 @@ automation:
       - wait_template: >
           {{ is_state('lock.raykube_a1_ultra_530fda_lock_control',
              'unlocked' if trigger.id == 'ouvrir' else 'locked') }}
-        timeout: "00:00:45"
+        # MODIF ROCLE 28/12/2026 (essai 19h16) : 20 s au lieu de 45. La serrure n'avait pas confirme son
+        # ouverture : trois appuis de suite avaient ete ignores. Le moteur tourne environ 15 s.
+        timeout: "00:00:20"
         continue_on_timeout: true

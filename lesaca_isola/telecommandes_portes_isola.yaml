@@ -6,6 +6,60 @@
 #   (unavailable / unknown) ne peut pas ouvrir la porte.
 # - mode single : un nouvel appui pendant que la serrure tourne est ignore.
 # Essai sur la carte du rideau sous le lit clos ; a remplacer par les entites de la carte du vestiaire.
+
+# AJOUT ROCLE 29/12/2026 (N23, N33) : 4e origine « telecommande ». L'integration de la serrure dit
+# « application » pour tout ordre de Home Assistant, LeSaCa ou telecommande. Ici : l'heure du dernier appui
+# (input_datetime), et un capteur d'origine par serrure, lu par LeSaCa : manuel, smartkey, application ou
+# telecommande (« application » dans les 45 s d'un appui ; la serrure redit l'origine a la fin du mouvement).
+# Il garde sa valeur apres un redemarrage de Home Assistant.
+input_datetime:
+  isola_telecommande_appartement:
+    name: "Isola - dernier appui telecommande, appartement"
+    has_date: true
+    has_time: true
+  isola_telecommande_skis_room:
+    name: "Isola - dernier appui telecommande, Skis room"
+    has_date: true
+    has_time: true
+
+template:
+  - trigger:
+      - platform: state
+        entity_id: sensor.entree_serrure_entree_origine
+    sensor:
+      - name: "Isola origine serrure appartement"
+        unique_id: isola_origine_serrure_appartement
+        icon: mdi:gesture-tap
+        state: >
+          {% set e = trigger.to_state %}
+          {% if e is none or e.state not in ['manuel', 'smartkey', 'application'] %}{{ this.state }}
+          {% elif e.state == 'application'
+             and -2 <= e.attributes.get('horodatage', 0) | float(0)
+                 - state_attr('input_datetime.isola_telecommande_appartement', 'timestamp') | float(0) <= 45 %}telecommande
+          {% else %}{{ e.state }}{% endif %}
+        attributes:
+          horodatage: >
+            {% set e = trigger.to_state %}
+            {{ e.attributes.horodatage if e is not none and e.attributes.get('horodatage') else this.attributes.get('horodatage') }}
+  - trigger:
+      - platform: state
+        entity_id: sensor.skis_room_serrure_skis_room_origine
+    sensor:
+      - name: "Isola origine serrure skis room"
+        unique_id: isola_origine_serrure_skis_room
+        icon: mdi:gesture-tap
+        state: >
+          {% set e = trigger.to_state %}
+          {% if e is none or e.state not in ['manuel', 'smartkey', 'application'] %}{{ this.state }}
+          {% elif e.state == 'application'
+             and -2 <= e.attributes.get('horodatage', 0) | float(0)
+                 - state_attr('input_datetime.isola_telecommande_skis_room', 'timestamp') | float(0) <= 45 %}telecommande
+          {% else %}{{ e.state }}{% endif %}
+        attributes:
+          horodatage: >
+            {% set e = trigger.to_state %}
+            {{ e.attributes.horodatage if e is not none and e.attributes.get('horodatage') else this.attributes.get('horodatage') }}
+
 automation:
   - id: isola_telecommande_porte_appartement
     alias: "Isola telecommande - porte de l'appartement"
@@ -23,6 +77,11 @@ automation:
         to: "on"
         id: fermer
     action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.isola_telecommande_appartement
+        data:
+          timestamp: "{{ now().timestamp() }}"
       - service: "lock.{{ 'unlock' if trigger.id == 'ouvrir' else 'lock' }}"
         target:
           entity_id: lock.raykube_a1_ultra_530fda_lock_control

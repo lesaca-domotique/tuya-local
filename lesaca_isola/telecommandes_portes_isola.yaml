@@ -5,7 +5,8 @@
 # - Seulement un vrai passage « off » -> « on » : un redemarrage de la carte ou de Home Assistant
 #   (unavailable / unknown) ne peut pas ouvrir la porte.
 # - mode single : un nouvel appui pendant que la serrure tourne est ignore.
-# Essai sur la carte du rideau sous le lit clos ; a remplacer par les entites de la carte du vestiaire.
+# MODIF ROCLE 29/12/2026 : contacts lus par la carte « Cuisine » (cuisine.yaml 1.1.0 : bornes 4, 5, 6, 7), et ajout
+# de la Skis room. Les noms des entites de la carte sont verifies par installer_telecommandes_isola.sh.
 
 # AJOUT ROCLE 29/12/2026 (N23, N33) : 4e origine « telecommande ». L'integration de la serrure dit
 # « application » pour tout ordre de Home Assistant, LeSaCa ou telecommande. Ici : l'heure du dernier appui
@@ -67,12 +68,12 @@ automation:
     max_exceeded: silent
     trigger:
       - platform: state
-        entity_id: binary_sensor.entree_rideau_lit_clos_telecommande_ouvrir_appartement
+        entity_id: binary_sensor.cuisine_telecommande_ouvrir_appartement
         from: "off"
         to: "on"
         id: ouvrir
       - platform: state
-        entity_id: binary_sensor.entree_rideau_lit_clos_telecommande_fermer_appartement
+        entity_id: binary_sensor.cuisine_telecommande_fermer_appartement
         from: "off"
         to: "on"
         id: fermer
@@ -91,5 +92,36 @@ automation:
              'unlocked' if trigger.id == 'ouvrir' else 'locked') }}
         # MODIF ROCLE 28/12/2026 (essai 19h16) : 25 s en tout (2 + 23) au lieu de 45 (choix de Michel). La serrure n'avait pas confirme son
         # ouverture : trois appuis de suite avaient ete ignores.
+        timeout: "00:00:23"
+        continue_on_timeout: true
+
+  - id: isola_telecommande_porte_skis_room
+    alias: "Isola telecommande - porte de la Skis room"
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.cuisine_telecommande_ouvrir_skis_room
+        from: "off"
+        to: "on"
+        id: ouvrir
+      - platform: state
+        entity_id: binary_sensor.cuisine_telecommande_fermer_skis_room
+        from: "off"
+        to: "on"
+        id: fermer
+    action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.isola_telecommande_skis_room
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - service: "lock.{{ 'unlock' if trigger.id == 'ouvrir' else 'lock' }}"
+        target:
+          entity_id: lock.skis_room_serrure_skis_room_lock_control
+      - delay: "00:00:02"
+      - wait_template: >
+          {{ is_state('lock.skis_room_serrure_skis_room_lock_control',
+             'unlocked' if trigger.id == 'ouvrir' else 'locked') }}
         timeout: "00:00:23"
         continue_on_timeout: true

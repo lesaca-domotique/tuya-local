@@ -5,6 +5,10 @@
 # - Seulement un vrai passage « off » -> « on » : un redemarrage de la carte ou de Home Assistant
 #   (unavailable / unknown) ne peut pas ouvrir la porte.
 # - mode single : un nouvel appui pendant que la serrure tourne est ignore.
+# - MODIF ROCLE 30/12/2026 (N6) : appui ignore du debut d'un mouvement jusqu'a 2 s apres sa fin, quel que soit
+#   celui qui l'a lance : LeSaCa ou telecommande (etat « locking » / « unlocking »), smartkey (son origine est
+#   annoncee des le debut, l'etat ne change qu'a la fin). Garde-fou : 25 s au plus, si la serrure n'annonce jamais
+#   la fin. La smartkey parle directement a la serrure : c'est la serrure qui l'ignore pendant un mouvement.
 # MODIF ROCLE 29/12/2026 : contacts lus par la carte « Cuisine » (cuisine.yaml 1.1.0 : bornes 4, 5, 6, 7), et ajout
 # de la Skis room. Les noms des entites de la carte sont verifies par installer_telecommandes_isola.sh.
 
@@ -77,6 +81,17 @@ automation:
         from: "off"
         to: "on"
         id: fermer
+    condition:
+      - condition: template
+        value_template: >
+          {% set s = states['lock.raykube_a1_ultra_530fda_lock_control'] %}
+          {% set o = states['sensor.entree_serrure_entree_origine'] %}
+          {% set t = now().timestamp() %}
+          {% set c = s.last_changed.timestamp() if s else 0 %}
+          {% set k = o.attributes.get('horodatage', 0) | float(0) if o and o.state == 'smartkey' else 0 %}
+          {{ not (s and s.state in ['locking', 'unlocking'] and t - c < 25)
+             and not (s and s.state in ['locked', 'unlocked'] and t - c < 2)
+             and not (k > c and t - k < 25) }}
     action:
       - service: input_datetime.set_datetime
         target:
@@ -110,6 +125,17 @@ automation:
         from: "off"
         to: "on"
         id: fermer
+    condition:
+      - condition: template
+        value_template: >
+          {% set s = states['lock.skis_room_serrure_skis_room_lock_control'] %}
+          {% set o = states['sensor.skis_room_serrure_skis_room_origine'] %}
+          {% set t = now().timestamp() %}
+          {% set c = s.last_changed.timestamp() if s else 0 %}
+          {% set k = o.attributes.get('horodatage', 0) | float(0) if o and o.state == 'smartkey' else 0 %}
+          {{ not (s and s.state in ['locking', 'unlocking'] and t - c < 25)
+             and not (s and s.state in ['locked', 'unlocked'] and t - c < 2)
+             and not (k > c and t - k < 25) }}
     action:
       - service: input_datetime.set_datetime
         target:

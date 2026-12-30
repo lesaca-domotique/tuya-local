@@ -1,0 +1,75 @@
+# AJOUT ROCLE 30/12/2026 (Verrous) : CAGNES, meme chose que telecommandes_portes_isola.yaml (Isola), pour la seule porte
+# de l'appartement. Toute modification de l'un se reporte dans l'autre.
+# - sensor.cagnes_origine_serrure_appartement : manuel, smartkey, application ou telecommande, lu par LeSaCa.
+# - Telecommande de porte 433 MHz (boutons de gauche) : appui court ou long = une seule action ; seulement un vrai passage
+#   « off » -> « on » : un redemarrage ne peut pas ouvrir la porte ; appui ignore du debut d'un mouvement jusqu'a 2 s
+#   apres sa fin (25 s au plus si la serrure n'annonce pas la fin).
+# Les vrais noms (capteur d'origine de la serrure, entrees de la carte) sont mis par installer_telecommandes_cagnes.sh.
+input_datetime:
+  cagnes_telecommande_appartement:
+    name: "Cagnes - dernier appui telecommande, appartement"
+    has_date: true
+    has_time: true
+
+template:
+  - trigger:
+      - platform: state
+        entity_id: sensor.origine_a_remplacer
+    sensor:
+      - name: "Cagnes origine serrure appartement"
+        unique_id: cagnes_origine_serrure_appartement
+        icon: mdi:gesture-tap
+        state: >
+          {% set e = trigger.to_state %}
+          {% if e is none or e.state not in ['manuel', 'smartkey', 'application'] %}{{ this.state }}
+          {% elif e.state == 'application'
+             and -2 <= e.attributes.get('horodatage', 0) | float(0)
+                 - state_attr('input_datetime.cagnes_telecommande_appartement', 'timestamp') | float(0) <= 45 %}telecommande
+          {% else %}{{ e.state }}{% endif %}
+        attributes:
+          horodatage: >
+            {% set e = trigger.to_state %}
+            {{ e.attributes.horodatage if e is not none and e.attributes.get('horodatage') else this.attributes.get('horodatage') }}
+
+automation:
+  - id: cagnes_telecommande_porte_appartement
+    alias: "Cagnes telecommande - porte de l'appartement"
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.carte_telecommande_ouvrir_appartement
+        from: "off"
+        to: "on"
+        id: ouvrir
+      - platform: state
+        entity_id: binary_sensor.carte_telecommande_fermer_appartement
+        from: "off"
+        to: "on"
+        id: fermer
+    condition:
+      - condition: template
+        value_template: >
+          {% set s = states['lock.raykube_a1_ultra_d9f46e_lock_control'] %}
+          {% set o = states['sensor.origine_a_remplacer'] %}
+          {% set t = now().timestamp() %}
+          {% set c = s.last_changed.timestamp() if s else 0 %}
+          {% set k = o.attributes.get('horodatage', 0) | float(0) if o and o.state == 'smartkey' else 0 %}
+          {{ not (s and s.state in ['locking', 'unlocking'] and t - c < 25)
+             and not (s and s.state in ['locked', 'unlocked'] and t - c < 2)
+             and not (k > c and t - k < 25) }}
+    action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.cagnes_telecommande_appartement
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - service: "lock.{{ 'unlock' if trigger.id == 'ouvrir' else 'lock' }}"
+        target:
+          entity_id: lock.raykube_a1_ultra_d9f46e_lock_control
+      - delay: "00:00:02"
+      - wait_template: >
+          {{ is_state('lock.raykube_a1_ultra_d9f46e_lock_control',
+             'unlocked' if trigger.id == 'ouvrir' else 'locked') }}
+        timeout: "00:00:23"
+        continue_on_timeout: true

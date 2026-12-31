@@ -1,0 +1,136 @@
+# AJOUT ROCLE 31/12/2026 (Verrous) : essais « aller a un point » du robot, depuis le terminal ROOT d'Isola.
+#   python3 robot_essai_point.py preparer        -> active l'entite « Command » (DP15). Le robot ne bouge pas.
+#   python3 robot_essai_point.py point X Y       -> envoie UN ordre 0x16 (X, Y : 1 = 5 mm) et suit le robot 40 s.
+# Ordre local : aucun credit Tuya. Le laissez-passer du terminal n'est jamais affiche.
+import base64, json, os, socket, struct, sys, time, urllib.error, urllib.request
+
+HOTE = os.environ.get("LESACA_HOTE", "supervisor")
+PORT = int(os.environ.get("LESACA_PORT", "80"))
+CORE = os.environ.get("LESACA_CORE", "/core")
+WS = os.environ.get("LESACA_WS", "/core/websocket")
+CMD = "text.lefant_m3_max_command"
+ETAT = "sensor.technique_lefant_m3_max_robot_status"
+ROBOT = "vacuum.lefant_m3_max"
+
+
+def passe():
+    p = os.environ.get("SUPERVISOR_TOKEN")
+    if not p:
+        try:
+            p = open("/run/s6/container_environment/SUPERVISOR_TOKEN").read().strip()
+        except OSError:
+            sys.exit("ARRET : il faut le terminal ROOT")
+    return p
+
+
+def api(chemin, corps=None):
+    r = urllib.request.Request(f"http://{HOTE}:{PORT}{CORE}/api/{chemin}", data=json.dumps(corps).encode() if corps is not None else None,
+                               headers={"Authorization": "Bearer " + passe(), "Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=30) as f:
+        return json.loads(f.read() or b"null")
+
+
+def etat(e):
+    try:
+        return api("states/" + e)["state"]
+    except urllib.error.HTTPError as x:
+        return "absente" if x.code == 404 else f"erreur {x.code}"
+
+
+class Ligne:
+    """Petit client WebSocket (sans module a installer)."""
+
+    def __init__(self):
+        self.s = socket.create_connection((HOTE, PORT), 20)
+        cle = base64.b64encode(os.urandom(16)).decode()
+        self.s.sendall((f"GET {WS} HTTP/1.1\r\nHost: {HOTE}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        f"Sec-WebSocket-Key: {cle}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        t = b""
+        while b"\r\n\r\n" not in t:
+            c = self.s.recv(1)
+            if not c:
+                sys.exit("ARRET : Home Assistant n'a pas repondu")
+            t += c
+        if b" 101 " not in t.split(b"\r\n")[0]:
+            sys.exit("ARRET : " + t.split(b"\r\n")[0].decode())
+
+    def lire(self):
+        def n(k):
+            b = b""
+            while len(b) < k:
+                c = self.s.recv(k - len(b))
+                if not c:
+                    sys.exit("ARRET : liaison coupee")
+                b += c
+            return b
+        msg = b""
+        while True:
+            a, l = n(2)
+            l &= 127
+            if l == 126:
+                l = struct.unpack(">H", n(2))[0]
+            elif l == 127:
+                l = struct.unpack(">Q", n(8))[0]
+            d = n(l)
+            if a & 15 in (0, 1, 2):
+                msg += d
+                if a & 128:
+                    return json.loads(msg)
+
+    def dire(self, o):
+        d = json.dumps(o).encode()
+        m = os.urandom(4)
+        t = bytes([129]) + (bytes([128 | len(d)]) if len(d) < 126 else bytes([254]) + struct.pack(">H", len(d)))
+        self.s.sendall(t + m + bytes(c ^ m[i % 4] for i, c in enumerate(d)))
+
+
+def preparer():
+    w = Ligne()
+    w.lire()
+    w.dire({"type": "auth", "access_token": passe()})
+    if w.lire().get("type") != "auth_ok":
+        sys.exit("ARRET : refuse, il faut le terminal ROOT")
+    w.dire({"id": 1, "type": "config/entity_registry/update", "entity_id": CMD, "disabled_by": None})
+    r = w.lire()
+    if not r.get("success"):
+        sys.exit("ARRET : " + str(r.get("error", {}).get("message")))
+    print("Entite activee. Attente (Home Assistant recharge le robot, 1 minute au plus)...")
+    for _ in range(18):
+        time.sleep(5)
+        if etat(CMD) != "absente":
+            break
+    print("Ordre direct :", "PRET" if etat(CMD) != "absente" else "pas encore la, relance la commande")
+    print("Robot :", etat(ROBOT), "/", etat(ETAT))
+
+
+def trame(code, donnees):
+    c = bytes([code]) + donnees
+    return base64.b64encode(b"\xaa" + struct.pack(">H", len(c)) + c + bytes([sum(c) & 255])).decode()
+
+
+def point(x, y):
+    if etat(CMD) == "absente":
+        sys.exit("ARRET : lance d'abord la preparation")
+    avant = etat(ETAT)
+    if avant in ("absente", "unavailable", "unknown"):
+        sys.exit("ARRET : robot injoignable (" + avant + ")")
+    print(f"Avant : {avant}. J'envoie le point {x} {y}")
+    api("services/text/set_value", {"entity_id": CMD, "value": trame(0x16, struct.pack(">hh", x, y))})
+    d, vu = time.time(), avant
+    while time.time() - d < 40:
+        e = etat(ETAT)
+        if e != vu:
+            print(f"{time.time() - d:4.0f} s : {e}")
+            vu = e
+        time.sleep(1)
+    print("Fin du suivi :", vu, "" if vu != avant else "(aucun changement)")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["preparer"]:
+        preparer()
+    elif a[:1] == ["point"] and len(a) == 3:
+        point(int(a[1]), int(a[2]))
+    else:
+        sys.exit("preparer | point X Y")

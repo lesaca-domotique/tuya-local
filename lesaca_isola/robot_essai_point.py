@@ -1,6 +1,7 @@
 # AJOUT ROCLE 31/12/2026 (Verrous) : essais « aller a un point » du robot, depuis le terminal ROOT d'Isola.
 #   python3 robot_essai_point.py preparer        -> active l'entite « Command » (DP15). Le robot ne bouge pas.
-#   python3 robot_essai_point.py point X Y       -> envoie UN ordre 0x16 (X, Y : 1 = 5 mm) et suit le robot 40 s.
+#   python3 robot_essai_point.py point X Y       -> ouvre le rideau du lit clos, envoie UN ordre 0x16 (X, Y : 1 = 5 mm)
+#                                                   et suit le robot jusqu'a son retour (8 min au plus).
 # Ordre local : aucun credit Tuya. Le laissez-passer du terminal n'est jamais affiche.
 import base64, json, os, socket, struct, sys, time, urllib.error, urllib.request
 
@@ -11,6 +12,8 @@ WS = os.environ.get("LESACA_WS", "/core/websocket")
 CMD = "text.lefant_m3_max_command"
 ETAT = "sensor.technique_lefant_m3_max_robot_status"
 ROBOT = "vacuum.lefant_m3_max"
+RIDEAU = "cover.rideau_sous_lit_clos"
+SUIVI = int(os.environ.get("LESACA_SUIVI", "480"))
 
 
 def passe():
@@ -114,14 +117,28 @@ def point(x, y):
     avant = etat(ETAT)
     if avant in ("absente", "unavailable", "unknown"):
         sys.exit("ARRET : robot injoignable (" + avant + ")")
+    # Rideau ferme : Home Assistant lancerait un nettoyage complet en voyant le robot sortir. On l'ouvre d'abord.
+    if etat(RIDEAU) != "open":
+        print("J'ouvre le rideau du lit clos...")
+        api("services/cover/open_cover", {"entity_id": RIDEAU})
+        for _ in range(60):
+            time.sleep(1)
+            if etat(RIDEAU) == "open":
+                break
+        else:
+            sys.exit("ARRET : le rideau ne s'est pas ouvert, rien envoye au robot")
+        time.sleep(3)
     print(f"Avant : {avant}. J'envoie le point {x} {y}")
     api("services/text/set_value", {"entity_id": CMD, "value": trame(0x16, struct.pack(">hh", x, y))})
-    d, vu = time.time(), avant
-    while time.time() - d < 40:
+    d, vu, parti = time.time(), avant, False
+    while time.time() - d < SUIVI:
         e = etat(ETAT)
         if e != vu:
-            print(f"{time.time() - d:4.0f} s : {e}")
+            print(f"{time.time() - d:4.0f} s : {e}", flush=True)
             vu = e
+        parti = parti or e in ("relocating", "smart", "goto_pos", "part_clean", "zone_clean")
+        if parti and e in ("goto_charge", "drying", "sleep", "charge_done"):
+            break
         time.sleep(1)
     print("Fin du suivi :", vu, "" if vu != avant else "(aucun changement)")
 

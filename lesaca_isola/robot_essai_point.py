@@ -2,6 +2,8 @@
 #   python3 robot_essai_point.py preparer        -> active l'entite « Command » (DP15). Le robot ne bouge pas.
 #   python3 robot_essai_point.py point X Y       -> ouvre le rideau du lit clos, envoie UN ordre 0x16 (X, Y : 1 = 5 mm)
 #                                                   et suit le robot jusqu'a son retour (8 min au plus).
+#   python3 robot_essai_point.py zone X1 Y1 X2 Y2 -> pareil, avec UN rectangle a nettoyer (ordre 0x28, une fois).
+# Repere (essais du 31/12 et du 01/01) : 0 0 = la station ; X vers l'Entree ; Y vers la Cuisine.
 # Ordre local : aucun credit Tuya. Le laissez-passer du terminal n'est jamais affiche.
 import base64, json, os, socket, struct, sys, time, urllib.error, urllib.request
 
@@ -112,6 +114,17 @@ def trame(code, donnees):
 
 
 def point(x, y):
+    ordre(trame(0x16, struct.pack(">hh", x, y)), f"le point {x} {y}")
+
+
+def zone(x1, y1, x2, y2):
+    x1, x2, y1, y2 = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+    # 1, nombre de zones, 4 coins dans le sens des aiguilles d'une montre (sinon le robot abandonne)
+    d = bytes([1, 1, 4]) + struct.pack(">8h", x1, y2, x2, y2, x2, y1, x1, y1)
+    ordre(trame(0x28, d), f"le rectangle {x1} {y1} a {x2} {y2}")
+
+
+def ordre(valeur, nom):
     if etat(CMD) == "absente":
         sys.exit("ARRET : lance d'abord la preparation")
     avant = etat(ETAT)
@@ -128,8 +141,8 @@ def point(x, y):
         else:
             sys.exit("ARRET : le rideau ne s'est pas ouvert, rien envoye au robot")
         time.sleep(3)
-    print(f"Avant : {avant}. J'envoie le point {x} {y}")
-    api("services/text/set_value", {"entity_id": CMD, "value": trame(0x16, struct.pack(">hh", x, y))})
+    print(f"Avant : {avant}. J'envoie {nom}")
+    api("services/text/set_value", {"entity_id": CMD, "value": valeur})
     d, vu, parti = time.time(), avant, False
     while time.time() - d < SUIVI:
         e = etat(ETAT)
@@ -149,5 +162,7 @@ if __name__ == "__main__":
         preparer()
     elif a[:1] == ["point"] and len(a) == 3:
         point(int(a[1]), int(a[2]))
+    elif a[:1] == ["zone"] and len(a) == 5:
+        zone(*map(int, a[1:]))
     else:
-        sys.exit("preparer | point X Y")
+        sys.exit("preparer | point X Y | zone X1 Y1 X2 Y2")

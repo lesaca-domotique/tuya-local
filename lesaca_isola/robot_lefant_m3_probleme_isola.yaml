@@ -6,29 +6,37 @@
 # erreur a Home Assistant (ni etat error, ni capteur Probleme). On lit donc aussi le code d'evenement de la station
 # (DP160, capteurs ajoutes au profil par lefant_n3_ajouts_22-12.yaml) : tout code autre que 0 = alerte ROUGE.
 automation:
+  # MODIF ROCLE 01/01/2027 : une seule alerte pour l'eau (remplace robot_lefant_m3_eau_isola.yaml, supprime). Deux signes :
+  # le code d'evenement de la station (DP160) ou la case « eau » (DP158). Le PREMIER evenement apres un redemarrage de
+  # Home Assistant compte aussi (avant : ignore) ; un vieil evenement redit a la reconnexion est ecarte par son heure (UTC).
+  # Vu le 31/12 : lavage interrompu a 11h04 (code 1), le robot attend de l'eau sur sa station, puis abandonne a 11h34 (code 0).
+  # Effacee au prochain depart (automatisation plus bas) ou par « Supprimer » dans LeSaCa.
   - id: isola_robot_alerte_station
     alias: "Isola robot - alerte evenement de la station"
     mode: queued
     trigger:
       - platform: state
         entity_id: sensor.technique_lefant_m3_max_station_event_time
-    condition:
-      - condition: template
-        value_template: >
-          {{ trigger.from_state is not none and trigger.from_state.state not in ['unknown', 'unavailable']
-             and states('sensor.technique_lefant_m3_max_station_event_code') not in ['0', 'unknown', 'unavailable'] }}
+      - platform: state
+        entity_id: sensor.technique_lefant_m3_max_clean_water_alert
+        to: "1"
+        id: eau
     action:
+      # Les deux capteurs (code et heure) viennent du meme message : on laisse l'autre arriver
+      - delay: "00:00:01"
       - variables:
-          code: "{{ states('sensor.technique_lefant_m3_max_station_event_code') | int(-1) }}"
-          textes:
-            1: "Plus d'eau propre : remplis le réservoir d'eau propre de la station."
+          code: "{{ 1 if trigger.id == 'eau' else states('sensor.technique_lefant_m3_max_station_event_code') | int(0) }}"
+          heure: "{{ states('sensor.technique_lefant_m3_max_station_event_time') | int(-1) }}"
+          ecart: "{{ ((utcnow().hour * 60 + utcnow().minute) - ((heure | int) // 256 * 60 + (heure | int) % 256)) % 1440 if heure | int >= 0 else 9999 }}"
+      - condition: template
+        value_template: "{{ code | int != 0 and (trigger.id == 'eau' or ecart | int <= 10 or ecart | int >= 1438) }}"
       - service: persistent_notification.create
         data:
           notification_id: lesaca_bloquant_vacuum-lefant-m3-max
           title: "Robot Isola"
           message: >
-            {{ textes.get(code, 'La station signale un problème (code ' ~ code ~ ') : va la voir.') }}
-            ({{ now().strftime('%Hh%M') }})
+            {% if code | int == 1 %}Plus d'eau propre à {{ now().strftime('%Hh%M') }} : le robot ne peut plus laver. Remplis le réservoir d'eau propre de la station, puis touche « Supprimer ».
+            {% else %}La station signale un problème à {{ now().strftime('%Hh%M') }} (code {{ code }}) : va la voir.{% endif %}
   - id: isola_robot_alerte_probleme
     alias: "Isola robot - alerte probleme signale par le robot"
     mode: single

@@ -9,7 +9,7 @@ E = {"sensor.technique_lefant_m3_max_robot_status": "etat", "sensor.technique_le
      "select.technique_lefant_m3_max_clean_mode": "mode", "switch.technique_lefant_m3_max_mopping": "lavage",
      "select.technique_lefant_m3_max_nettoyage": "eau", "sensor.technique_lefant_m3_max_station_event_code": "code",
      "sensor.technique_lefant_m3_max_station_event_time": "heure ev", "sensor.technique_lefant_m3_max_clean_water_alert": "case eau",
-     "binary_sensor.technique_lefant_m3_max_probleme": "probleme", "cover.rideau_sous_lit_clos": "rideau"}
+     "sensor.technique_lefant_m3_max_station_raw": "station", "binary_sensor.technique_lefant_m3_max_probleme": "probleme", "cover.rideau_sous_lit_clos": "rideau"}
 p = os.environ.get("SUPERVISOR_TOKEN")
 if not p:
     try:

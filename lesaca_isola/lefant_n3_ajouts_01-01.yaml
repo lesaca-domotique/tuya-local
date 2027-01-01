@@ -1,0 +1,11 @@
+  # AJOUT ROCLE 01/01/2027 (Verrous) : message complet de la station (DP158), pour reperer le retrait et le
+  # remplissage des reservoirs. A remettre apres toute mise a jour de Tuya Local.
+  - entity: sensor
+    name: Station raw
+    icon: "mdi:code-string"
+    category: diagnostic
+    dps:
+      - id: 158
+        type: string
+        name: sensor
+        optional: true

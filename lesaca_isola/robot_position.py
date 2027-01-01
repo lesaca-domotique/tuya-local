@@ -1,12 +1,14 @@
 # AJOUT ROCLE 01/01/2027 (Verrous) : ou est le robot ? Une lecture de la carte (2 appels Tuya, garde-fou du module :
 # 5 min entre deux lectures, 10 par jour), puis position du rond bleu (robot) par rapport au rond vert (station).
-#   python3 robot_position.py
+#   python3 robot_position.py          -> lit la carte et donne la position
+#   python3 robot_position.py cause    -> pourquoi la derniere lecture a echoue (aucun appel Tuya)
 # Le robot ne recoit AUCUN ordre. Repere : 0 0 = la station ; X vers l'Entree ; Y vers la Cuisine (a verifier) ; 1 = 5 mm.
 # Le laissez-passer du terminal n'est jamais affiche.
-import json, os, struct, sys, time, urllib.error, urllib.request, zlib
+import json, os, re, struct, subprocess, sys, time, urllib.error, urllib.request, zlib
 
 BASE = os.environ.get("LESACA_BASE", "http://supervisor/core/api/")
 IMAGE = os.environ.get("LESACA_IMAGE", "/homeassistant/.storage/lesaca_carte_robot.png")
+COMPTE = os.environ.get("LESACA_COMPTE", "/homeassistant/.storage/lesaca_carte_robot")
 CARTE = "camera.vacuum_map_isola"
 ETAT = "sensor.technique_lefant_m3_max_robot_status"
 MANUEL = "input_select.robot_isola_etat_manuel"
@@ -101,13 +103,47 @@ def position(png):
     return round((r["robot"][0] - r["station"][0]) * 10 / PX), round((r["station"][1] - r["robot"][1]) * 10 / PX)
 
 
+def compte():
+    """Compteur du garde-fou, lu sur le disque (Home Assistant ne le montre pas quand la lecture echoue)."""
+    try:
+        return json.load(open(COMPTE))["data"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def cause():
+    c = compte()
+    print(f"Derniere lecture essayee : {c.get('dernier') or 'aucune'} ({c.get('nombre', 0)} sur 10 ce jour-la)")
+    j = subprocess.run(["ha", "core", "logs", "--lines", "3000"], capture_output=True, text=True).stdout
+    j = re.sub(r"\x1b\[[0-9;]*m", "", j).splitlines()
+    d = [i for i, l in enumerate(j) if re.search(r"vacuum_map|tuya_vacuum", l) and re.match(r"\d{4}-\d\d-\d\d", l)]
+    if not d:
+        sys.exit("Rien dans le journal sur la carte du robot.")
+    bloc = [j[d[-1]]]
+    for l in j[d[-1] + 1:]:
+        if re.match(r"\d{4}-\d\d-\d\d", l):
+            break
+        bloc.append(l)
+    # Jamais d'identifiant, de cle ni d'adresse signee a l'ecran
+    def cacher(l):
+        return re.sub(r"[A-Za-z0-9_\-]*\d[A-Za-z0-9_\-]{13,}", "***", re.sub(r"https?://\S+", "(adresse)", l))[:300]
+    print(bloc[0][:19], cacher(bloc[0][19:]))
+    for l in [x for x in bloc[1:] if x.strip()][-9:]:
+        print(cacher(l))
+
+
 def main():
+    if sys.argv[1:] == ["cause"]:
+        return cause()
     print("Robot :", api("states/" + ETAT)["state"], "/ mode manuel :", api("states/" + MANUEL)["state"])
     avant = api("states/" + CARTE)["attributes"].get("derniere_lecture")
     debut = time.time()
     print("Je lis la carte (30 s au plus)...", flush=True)
     api("services/homeassistant/update_entity", {"entity_id": CARTE})
     a = api("states/" + CARTE)["attributes"]
+    if compte().get("dernier_ts", 0) >= debut - 2 and (not os.path.exists(IMAGE) or os.path.getmtime(IMAGE) < debut - 2):
+        print("ECHEC : Tuya n'a pas donne la carte. Ne relance pas. Voici pourquoi :")
+        return cause()
     if a.get("derniere_lecture") == avant:
         sys.exit(f"PAS LUE : derniere lecture {str(avant)[11:16]}, {a.get('lectures_du_jour')} sur 10 aujourd'hui. Attends 5 min.")
     if not os.path.exists(IMAGE) or os.path.getmtime(IMAGE) < debut - 2:

@@ -103,6 +103,19 @@ def position(png):
     return round((r["robot"][0] - r["station"][0]) * 10 / PX), round((r["station"][1] - r["robot"][1]) * 10 / PX)
 
 
+# Plan du rez-de-chaussee de Michel (cm ; 0 0 = coin entree / vestiaire ; x vers le lit clos, y vers la terrasse).
+# Calage du 02/01/2027 sur la carte du robot : station en 213 151, sans retournement.
+STATION = (213, 151)
+PIECES = [("la SDB", 165, 195, 340, 365), ("le lit clos", 165, 0, 340, 195), ("le vestiaire", 0, 0, 56, 155),
+          ("l'Entree", 0, 0, 165, 225), ("la Cuisine", 0, 225, 340, 654), ("le Salon", 0, 654, 340, 950)]
+
+
+def sur_le_plan(x, y):
+    px, py = STATION[0] - x / 2, STATION[1] + y / 2
+    nom = next((n for n, a, b, c, d in PIECES if a <= px < c and b <= py < d), "un endroit hors du plan")
+    return nom, px, py
+
+
 def compte():
     """Compteur du garde-fou, lu sur le disque (Home Assistant ne le montre pas quand la lecture echoue)."""
     try:
@@ -149,8 +162,8 @@ def main():
     if not os.path.exists(IMAGE) or os.path.getmtime(IMAGE) < debut - 2:
         sys.exit("ECHEC : Tuya n'a pas donne la carte. Ne relance pas, envoie cette copie a Verrous.")
     x, y = position(open(IMAGE, "rb").read())
-    print(f"ROBOT : {abs(x) / 2:.0f} cm {'devant la station' if x >= 0 else 'derriere la station'}, "
-          f"{abs(y) / 2:.0f} cm vers {'la Cuisine' if y >= 0 else 'le cote oppose a la Cuisine'}")
+    nom, px, py = sur_le_plan(x, y)
+    print(f"ROBOT : dans {nom}, a {py / 100:.2f} m du mur de l'entree et {px / 100:.2f} m du mur de gauche (celui des casiers)")
     print(f"Repere : {x} {y}   (lectures : {a.get('lectures_du_jour')} sur 10 aujourd'hui)")
 
 

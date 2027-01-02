@@ -1,0 +1,117 @@
+# AJOUT ROCLE 02/01/2027 (Verrous) : nettoyer des pieces ou un point choisis sur la carte de LeSaCa (robot d'Isola).
+# LeSaCa appelle script.isola_robot_nettoyer_zones avec « zones » : un texte JSON [[x1, y1, x2, y2], ...] en unites du
+# robot (1 = 5 mm ; 0 0 = la station ; X vers l'Entree ; Y vers la Cuisine ; x1 < x2, y1 < y2), 10 rectangles au plus.
+# Ordre local, sans credit Tuya : DP15 (text.lefant_m3_max_command), trame aa + longueur + 28 (rectangles) + somme,
+# en base64. Prouve le 01/01/2027 avec UN rectangle de 60 cm ; plusieurs rectangles ou une piece entiere : a essayer.
+# Retour et fermeture des rideaux : comme un nettoyage normal (robot_lefant_m3_isola.yaml).
+script:
+  isola_robot_nettoyer_zones:
+    alias: "Isola robot - nettoyer des pieces ou un point"
+    mode: single
+    fields:
+      zones:
+        description: "Rectangles en unites du robot, texte JSON"
+        example: "[[80, 140, 200, 260]]"
+    sequence:
+      - variables:
+          liste: "{{ (zones | from_json([]) if zones is string else zones) if zones is defined else [] }}"
+          libre: >
+            {{ states('vacuum.lefant_m3_max') in ['docked', 'idle']
+               and is_state('input_select.robot_isola_etat_manuel', 'Arrete')
+               and states('text.lefant_m3_max_command') != 'unavailable'
+               and states.text.lefant_m3_max_command is defined
+               and states.text.lefant_m3_max_command is not none }}
+          ordre: >
+            {% set n = namespace(o=[40, 1, liste | count], ok=liste is list and 1 <= liste | count <= 10) %}
+            {% for z in liste if n.ok %}
+              {% if z is list and z | count == 4 and z | select('number') | list | count == 4
+                    and z[0] < z[2] and z[1] < z[3] and z | map('abs') | max <= 4000 %}
+                {% set n.o = n.o + [4] %}
+                {% for v in [z[0], z[3], z[2], z[3], z[2], z[1], z[0], z[1]] %}
+                  {% set u = v | int % 65536 %}
+                  {% set n.o = n.o + [u // 256, u % 256] %}
+                {% endfor %}
+              {% else %}
+                {% set n.ok = false %}
+              {% endif %}
+            {% endfor %}
+            {% if n.ok %}
+              {% set t = namespace(h='') %}
+              {% for b in [170, n.o | count // 256, n.o | count % 256] + n.o + [n.o | sum % 256] %}
+                {% set t.h = t.h ~ '%02x' % b %}
+              {% endfor %}
+              {{ t.h | from_hex | base64_encode }}
+            {% else %}-{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ ordre == '-' or not libre }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_attention_vacuum-lefant-m3-max
+              title: "Robot Isola"
+              message: "{{ 'La zone demandée n’a pas été comprise. Le robot ne part pas.' if ordre == '-' else 'Le robot n’est pas libre : la zone demandée n’est pas partie.' }}"
+          - stop: "Zone refusee"
+      # Rideaux, comme un nettoyage normal
+      - service: switch.turn_on
+        target:
+          entity_id: switch.entree_rideau_entree_maintenir_ouvert
+      - service: cover.open_cover
+        target:
+          entity_id: cover.rideau_sous_lit_clos
+      - wait_template: "{{ is_state('cover.rideau_sous_lit_clos', 'open') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_bloquant_vacuum-lefant-m3-max
+              title: "Robot Isola"
+              message: "Le rideau sous le lit clos ne s'est pas ouvert en 60 s. Le robot ne part pas."
+          - stop: "Rideau pas ouvert"
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: lesaca_bloquant_vacuum-lefant-m3-max
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: lesaca_attention_vacuum-lefant-m3-max
+      - delay: "00:00:05"
+      # Un autre depart entre-temps garde la main
+      - condition: template
+        value_template: >
+          {{ states('vacuum.lefant_m3_max') in ['docked', 'idle']
+             and is_state('input_select.robot_isola_etat_manuel', 'Arrete') }}
+      - service: text.set_value
+        target:
+          entity_id: text.lefant_m3_max_command
+        data:
+          value: "{{ ordre }}"
+      # Il lave parfois ses serpilleres avant de sortir (environ 45 s), puis cherche sa position
+      - wait_template: >
+          {{ states('sensor.technique_lefant_m3_max_robot_status')
+             in ['relocating', 'smart', 'zone_clean', 'part_clean', 'cleaning', 'goto_pos'] }}
+        timeout: "00:04:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: lesaca_attention_vacuum-lefant-m3-max
+              title: "Robot Isola"
+              message: "Le robot n'est pas parti nettoyer la zone demandée."
+          - if:
+              - condition: state
+                entity_id: vacuum.lefant_m3_max
+                state: docked
+            then:
+              - service: cover.close_cover
+                target:
+                  entity_id: cover.rideau_sous_lit_clos
+              - service: switch.turn_off
+                target:
+                  entity_id: switch.entree_rideau_entree_maintenir_ouvert

@@ -130,6 +130,9 @@ TRAJET = '''    # AJOUT ROCLE 02/01/2027 (Verrous) : trajet du robot, lu toutes 
             if not nettoie:
                 return
             t.update(robot=None, passages=[], locaux=[], jaune=[], vu=[], fini=False, lectures=0, echecs=0, compte_avant=False)
+            # pieces ou point demandes depuis la carte de LeSaCa : ce nettoyage va en rose
+            appel = getattr(self.hass.states.get("script.isola_robot_nettoyer_zones"), "attributes", {}).get("last_triggered")
+            t["zone"] = hasattr(appel, "timestamp") and time.time() - appel.timestamp() < 600
         if t["lectures"] >= self._LESACA_LECTURES or t["echecs"] >= 3 or self._lesaca_verrou.locked():
             return
         async with self._lesaca_verrou:
@@ -150,7 +153,7 @@ TRAJET = '''    # AJOUT ROCLE 02/01/2027 (Verrous) : trajet du robot, lu toutes 
                 return
             t["echecs"] = 0
             # la premiere lecture apres un passage a la station montre le retour vers la zone : pas encore du nettoyage
-            self._lesaca_ranger(points, nettoie and (t["compte_avant"] or t["lectures"] == 1), manuel == "Nettoyage autour", time.time())
+            self._lesaca_ranger(points, nettoie and (t["compte_avant"] or t["lectures"] == 1), manuel == "Nettoyage autour" or t.get("zone", False), time.time())
             t["compte_avant"] = nettoie
             c["trajet"] = {"robot": t["robot"], "passages": t["passages"], "locaux": t["locaux"]}
             self._lesaca_store.async_delay_save(lambda: c, 60)

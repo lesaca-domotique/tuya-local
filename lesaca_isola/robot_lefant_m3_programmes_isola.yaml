@@ -12,6 +12,7 @@
 #   heure      : "HH:MM", heure de Paris
 #   lavage     : true = aspirer et laver ; false = aspirer seulement
 #   aspiration : low, medium, high ou turbo (fan_speed_list du robot)
+#   pieces     : facultatif, ["entree","cuisine"...] (script.isola_robot_nettoyer_pieces) ; absent = tout
 #   eau        : Bas, Moyen ou Haut, traduits en low / medium / high pour select.technique_lefant_m3_max_nettoyage
 # Interrupteur general : input_boolean.robot_isola_programmes_actifs, plus utilise depuis le 24/12 (N55).
 # MODIF ROCLE 23/12/2026 (Verrous P7) : le programme part avec SES reglages ; a la fin, ceux de la fenetre Robot reviennent.
@@ -138,9 +139,13 @@ automation:
                             # « Haut » le 22/12 a 15h50 a arrete l'automatisation avant le depart.
                             option: "{{ {'Bas': 'low', 'Moyen': 'medium', 'Haut': 'high'}.get(p.get('eau', 'Moyen'), p.get('eau', 'medium')) }}"
                         - delay: "00:00:02"
+                    # MODIF ROCLE 02/01/2027 (Verrous AR) : seulement les pieces choisies ; pas de "pieces" = tout, comme avant
                     - service: script.turn_on
                       target:
-                        entity_id: script.isola_robot_lavage_avec_rideaux
+                        entity_id: "{{ 'script.isola_robot_nettoyer_pieces' if p.get('pieces') else 'script.isola_robot_lavage_avec_rideaux' }}"
+                      data:
+                        variables:
+                          pieces: "{{ p.get('pieces', []) | to_json }}"
                   else:
                     - service: persistent_notification.create
                       data:

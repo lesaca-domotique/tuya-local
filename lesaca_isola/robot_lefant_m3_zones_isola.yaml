@@ -3,6 +3,9 @@
 # robot (1 = 5 mm ; 0 0 = la station ; X vers l'Entree ; Y vers la Cuisine ; x1 < x2, y1 < y2), 10 rectangles au plus.
 # Ordre local, sans credit Tuya : DP15 (text.lefant_m3_max_command), trame aa + longueur + 28 (rectangles) + somme,
 # en base64. Prouve le 01/01/2027 avec UN rectangle de 60 cm ; plusieurs rectangles ou une piece entiere : a essayer.
+# MODIF ROCLE 02/01/2027 (soir) : script.isola_robot_nettoyer_pieces recoit les noms des pieces (texte JSON ["entree",
+# "cuisine"]) depuis LeSaCa ou un nettoyage programme. Les rectangles de chaque piece sont ICI et nulle part ailleurs.
+# Plan de Michel (cm) -> robot : X = 2 x (213 - x), Y = 2 x (y - 151). L'entree comprend le vestiaire et le lit clos.
 # Retour et fermeture des rideaux : comme un nettoyage normal (robot_lefant_m3_isola.yaml).
 script:
   isola_robot_nettoyer_zones:
@@ -115,3 +118,30 @@ script:
               - service: switch.turn_off
                 target:
                   entity_id: switch.entree_rideau_entree_maintenir_ouvert
+
+  isola_robot_nettoyer_pieces:
+    alias: "Isola robot - nettoyer des pieces"
+    mode: single
+    fields:
+      pieces:
+        description: "entree, sdb, cuisine, salon : texte JSON ou liste"
+        example: '["entree", "cuisine"]'
+    sequence:
+      - variables:
+          plan:
+            entree: [[96, -302, 426, 8], [96, 8, 276, 148], [-74, -302, 96, -62]]
+            sdb: [[-178, 268, 96, 428]]
+            cuisine: [[96, 148, 276, 538], [-254, 538, 306, 1006]]
+            salon: [[-254, 1006, 256, 1598]]
+          voulues: "{{ (pieces | from_json([]) if pieces is string else pieces) if pieces is defined else [] }}"
+          zones: >
+            {% set n = namespace(z=[], ok=voulues is list and voulues | count > 0 and voulues | reject('in', plan.keys() | list) | list | count == 0) %}
+            {% if n.ok %}{% for p in plan if p in voulues %}{% set n.z = n.z + plan[p] %}{% endfor %}{% endif %}
+            {{ n.z | to_json }}
+      # Une piece inconnue : aucune zone, et le script suivant previent que le robot ne part pas
+      - service: script.turn_on
+        target:
+          entity_id: script.isola_robot_nettoyer_zones
+        data:
+          variables:
+            zones: "{{ zones }}"
